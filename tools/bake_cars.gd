@@ -1,0 +1,723 @@
+extends SceneTree
+## Offline car baker (run once on desktop, results ship with the game):
+##   godot --headless --path . -s tools/bake_cars.gd
+## v24: for every car it loads the source GLB, normalises it (+Z forward,
+## real length, ground at y=0), splits wheels / steering wheel / lamps by the
+## node patterns in Save.CARS[id].bake, then merges the body into ONE mesh per
+## material with automatic LODs. Output: res://assets/cars/lite/<id>.scn
+## Runtime then loads this light scene instead of the raw .glb — a car goes
+## from up to 1400 draw calls to ~15, and loads in milliseconds.
+
+const OUT := "res://assets/cars/lite/"
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func _rel(n: Node3D, root: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var cur: Node = n
+	while cur and cur != root:
+		xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+func _visible_in(n: Node, root: Node) -> bool:
+	var cur := n
+	while cur and cur != root:
+		if cur is Node3D and not (cur as Node3D).visible:
+			return false
+		cur = cur.get_parent()
+	return true
+
+## Merges every MeshInstance3D below `src` (skipping `skip` subtrees) into one
+## ArrayMesh in the space of `space`, grouped by material, with LODs.
+func merge(src: Node, space: Node3D, skip: Array) -> ArrayMesh:
+	var groups := {}
+	var order := []
+	var list: Array = src.find_children("*", "MeshInstance3D", true, false)
+	if src is MeshInstance3D:
+		list.push_front(src)
+	for mi_node in list:
+		var mi: MeshInstance3D = mi_node
+		if mi.mesh == null or not _visible_in(mi, space):
+			continue
+		var skipped := false
+		for s in skip:
+			if s == mi or (s as Node).is_ancestor_of(mi):
+				skipped = true
+		if skipped:
+			continue
+		var xf := _rel(mi, space)
+		var nb := Transform3D(xf.basis.inverse().transposed(), Vector3.ZERO)
+		for si in mi.mesh.get_surface_count():
+			if mi.mesh.surface_get_primitive_type(si) != Mesh.PRIMITIVE_TRIANGLES:
+				continue
+			var arr := mi.mesh.surface_get_arrays(si)
+			var mat: Material = mi.get_active_material(si)
+			if not groups.has(mat):
+				groups[mat] = {"v": PackedVector3Array(), "n": PackedVector3Array(), "uv": PackedVector2Array(), "c": PackedColorArray(), "i": PackedInt32Array(), "has_c": false}
+				order.append(mat)
+			var g: Dictionary = groups[mat]
+			var V: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			if V.is_empty():
+				continue
+			var base: int = (g.v as PackedVector3Array).size()
+			g.v.append_array(xf * V)
+			var N = arr[Mesh.ARRAY_NORMAL]
+			if N is PackedVector3Array and N.size() == V.size():
+				var tn: PackedVector3Array = nb * N
+				for k in tn.size():
+					tn[k] = tn[k].normalized()
+				g.n.append_array(tn)
+			else:
+				var up := PackedVector3Array(); up.resize(V.size()); up.fill(Vector3.UP)
+				g.n.append_array(up)
+			var UV = arr[Mesh.ARRAY_TEX_UV]
+			if UV is PackedVector2Array and UV.size() == V.size():
+				g.uv.append_array(UV)
+			else:
+				var z := PackedVector2Array(); z.resize(V.size())
+				g.uv.append_array(z)
+			var C = arr[Mesh.ARRAY_COLOR]
+			if C is PackedColorArray and C.size() == V.size():
+				g.has_c = true
+				g.c.append_array(C)
+			else:
+				var w := PackedColorArray(); w.resize(V.size()); w.fill(Color.WHITE)
+				g.c.append_array(w)
+			var I = arr[Mesh.ARRAY_INDEX]
+			var flip := xf.basis.determinant() < 0.0
+			if I is PackedInt32Array and not I.is_empty():
+				var o := PackedInt32Array(); o.resize(I.size())
+				for k in I.size():
+					o[k] = I[k] + base
+				if flip:
+					for k in range(0, o.size() - 2, 3):
+						var t := o[k + 1]; o[k + 1] = o[k + 2]; o[k + 2] = t
+				g.i.append_array(o)
+			else:
+				var o2 := PackedInt32Array(); o2.resize(V.size())
+				for k in V.size():
+					o2[k] = base + k
+				g.i.append_array(o2)
+	if order.is_empty():
+		return null
+	var im := ImporterMesh.new()
+	for mat in order:
+		var g: Dictionary = groups[mat]
+		if (g.v as PackedVector3Array).is_empty():
+			continue
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = g.v
+		arrays[Mesh.ARRAY_NORMAL] = g.n
+		arrays[Mesh.ARRAY_TEX_UV] = g.uv
+		if g.has_c:
+			arrays[Mesh.ARRAY_COLOR] = g.c
+		arrays[Mesh.ARRAY_INDEX] = g.i
+		if mat is BaseMaterial3D and (mat as BaseMaterial3D).normal_enabled:
+			var st := SurfaceTool.new()
+			st.create_from_arrays(arrays)
+			st.generate_tangents()
+			arrays = st.commit_to_arrays()
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, mat)
+	im.generate_lods(25.0, 60.0, [])
+	return im.get_mesh()
+
+var _img_cache := {}
+func _sample(mat: Material, uv: Vector2) -> Color:
+	if not (mat is StandardMaterial3D):
+		return Color(0.5, 0.5, 0.5)
+	var sm: StandardMaterial3D = mat
+	var c := sm.albedo_color
+	if sm.albedo_texture == null:
+		return c
+	if not _img_cache.has(sm.albedo_texture):
+		var img: Image = sm.albedo_texture.get_image()
+		if img and img.is_compressed():
+			if img.decompress() != OK:
+				img = null
+		if img:
+			img = img.duplicate()
+			img.resize(64, 64, Image.INTERPOLATE_BILINEAR)
+		_img_cache[sm.albedo_texture] = img
+	var im: Image = _img_cache[sm.albedo_texture]
+	if im == null:
+		return c
+	var px := im.get_pixel(clampi(int(fposmod(uv.x, 1.0) * 64.0), 0, 63), clampi(int(fposmod(uv.y, 1.0) * 64.0), 0, 63))
+	return c * px
+
+## Far-distance stand-in: whole car (body + wheels) as ONE vertex-coloured
+## surface (+ one glass surface), decimated to a few thousand triangles.
+func make_proxy(car: Node3D, skip: Array) -> ArrayMesh:
+	var groups := {"o": {"v": PackedVector3Array(), "n": PackedVector3Array(), "c": PackedColorArray(), "i": PackedInt32Array()}, "g": {"v": PackedVector3Array(), "n": PackedVector3Array(), "c": PackedColorArray(), "i": PackedInt32Array()}}
+	for mi_node in car.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = mi_node
+		if mi.mesh == null or not _visible_in(mi, car):
+			continue
+		var skipped := false
+		for sk in skip:
+			if sk and (sk == mi or (sk as Node).is_ancestor_of(mi)):
+				skipped = true
+		if skipped:
+			continue
+		var xf := _rel(mi, car)
+		var nb := Transform3D(xf.basis.inverse().transposed(), Vector3.ZERO)
+		for si in mi.mesh.get_surface_count():
+			if mi.mesh.surface_get_primitive_type(si) != Mesh.PRIMITIVE_TRIANGLES:
+				continue
+			var mat := mi.get_active_material(si)
+			var glass: bool = mat is BaseMaterial3D and (mat as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
+			var g: Dictionary = groups["g" if glass else "o"]
+			var arr := mi.mesh.surface_get_arrays(si)
+			var V: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			if V.is_empty():
+				continue
+			var base: int = (g.v as PackedVector3Array).size()
+			g.v.append_array(xf * V)
+			var N = arr[Mesh.ARRAY_NORMAL]
+			if N is PackedVector3Array and N.size() == V.size():
+				var tn: PackedVector3Array = nb * N
+				for k in tn.size():
+					tn[k] = tn[k].normalized()
+				g.n.append_array(tn)
+			else:
+				var up := PackedVector3Array(); up.resize(V.size()); up.fill(Vector3.UP)
+				g.n.append_array(up)
+			var UV = arr[Mesh.ARRAY_TEX_UV]
+			var cols := PackedColorArray(); cols.resize(V.size())
+			for k in V.size():
+				cols[k] = _sample(mat, UV[k] if (UV is PackedVector2Array and UV.size() == V.size()) else Vector2.ZERO)
+			g.c.append_array(cols)
+			var I = arr[Mesh.ARRAY_INDEX]
+			if I is PackedInt32Array and not I.is_empty():
+				var o := PackedInt32Array(); o.resize(I.size())
+				for k in I.size():
+					o[k] = I[k] + base
+				g.i.append_array(o)
+			else:
+				var o2 := PackedInt32Array(); o2.resize(V.size())
+				for k in V.size():
+					o2[k] = base + k
+				g.i.append_array(o2)
+	var opaque := StandardMaterial3D.new()
+	opaque.vertex_color_use_as_albedo = true
+	opaque.roughness = 0.35
+	opaque.metallic = 0.25
+	var glass_m := StandardMaterial3D.new()
+	glass_m.albedo_color = Color(0.08, 0.1, 0.12, 0.55)
+	glass_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_m.roughness = 0.05
+	var out := ArrayMesh.new()
+	for key in ["o", "g"]:
+		var g: Dictionary = groups[key]
+		if (g.v as PackedVector3Array).is_empty():
+			continue
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = g.v
+		arrays[Mesh.ARRAY_NORMAL] = g.n
+		arrays[Mesh.ARRAY_COLOR] = g.c
+		arrays[Mesh.ARRAY_INDEX] = g.i
+		# vertex clustering: snap to a grid, merge, drop collapsed triangles
+		var cell := 0.035 if key == "o" else 0.06   # v26: finer, used from ~10 m
+		var sv: PackedVector3Array = g.v
+		var sn: PackedVector3Array = g.n
+		var sc: PackedColorArray = g.c
+		var idx: PackedInt32Array = g.i
+		var cl := {}
+		var acc_p := PackedVector3Array(); var acc_n := PackedVector3Array(); var acc_c := PackedColorArray(); var cnt := PackedInt32Array()
+		var vmap := PackedInt32Array(); vmap.resize(sv.size())
+		for k in sv.size():
+			var q := Vector3i((sv[k] / cell).floor())
+			var id2: int
+			if cl.has(q):
+				id2 = cl[q]
+				acc_p[id2] += sv[k]; acc_n[id2] += sn[k]; acc_c[id2] += sc[k]; cnt[id2] += 1
+			else:
+				id2 = acc_p.size()
+				cl[q] = id2
+				acc_p.append(sv[k]); acc_n.append(sn[k]); acc_c.append(sc[k]); cnt.append(1)
+			vmap[k] = id2
+		var seen := {}
+		var ni := PackedInt32Array()
+		for k in range(0, idx.size() - 2, 3):
+			var a := vmap[idx[k]]; var b := vmap[idx[k + 1]]; var c := vmap[idx[k + 2]]
+			if a == b or b == c or a == c:
+				continue
+			var lo := mini(a, mini(b, c)); var hi := maxi(a, maxi(b, c)); var mid := a + b + c - lo - hi
+			var tk := Vector3i(lo, mid, hi)
+			if seen.has(tk):
+				continue
+			seen[tk] = true
+			ni.append(a); ni.append(b); ni.append(c)
+		var nv := PackedVector3Array(); var nn := PackedVector3Array(); var nc := PackedColorArray()
+		nv.resize(acc_p.size()); nn.resize(acc_p.size()); nc.resize(acc_p.size())
+		for k in acc_p.size():
+			var f := 1.0 / float(cnt[k])
+			nv[k] = acc_p[k] * f
+			nn[k] = acc_n[k].normalized() if acc_n[k].length() > 0.0001 else Vector3.UP
+			var col: Color = acc_c[k] * f
+			col.a = 1.0
+			nc[k] = col
+		var fa := []
+		fa.resize(Mesh.ARRAY_MAX)
+		fa[Mesh.ARRAY_VERTEX] = nv
+		fa[Mesh.ARRAY_NORMAL] = nn
+		fa[Mesh.ARRAY_COLOR] = nc
+		fa[Mesh.ARRAY_INDEX] = ni
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, fa)
+		out.surface_set_material(out.get_surface_count() - 1, opaque if key == "o" else glass_m)
+		print("  proxy %s tris=%d verts=%d" % [key, ni.size() / 3, nv.size()])
+	# v26: automatic LODs so a stand-in 60 m away costs a few hundred
+	# triangles instead of tens of thousands
+	var im := ImporterMesh.new()
+	for si in out.get_surface_count():
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, out.surface_get_arrays(si), [], {}, out.surface_get_material(si))
+	im.generate_lods(25.0, 60.0, [])
+	return im.get_mesh()
+
+func _own(n: Node, owner: Node) -> void:
+	for c in n.get_children():
+		c.owner = owner
+		_own(c, owner)
+
+func _key(mi: MeshInstance3D, root: Node) -> String:
+	var k := String(root.get_path_to(mi)).to_lower() + "|"
+	if mi.mesh:
+		for s in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(s)
+			k += (String(m.resource_name).to_lower() if m else "-") + "|"
+	return k
+
+func _hit(key: String, pats: Array) -> bool:
+	for p in pats:
+		if key.contains(String(p).to_lower()):
+			return true
+	return false
+
+func _box(list: Array, space: Node3D) -> AABB:
+	var a := AABB(); var first := true
+	for mi in list:
+		var b: AABB = _rel(mi, space) * (mi as MeshInstance3D).get_aabb()
+		a = b if first else a.merge(b)
+		first = false
+	return a
+
+## Copies the triangles of `mi` whose centroid (car space) falls in quadrant
+## `q` (0 FL +x+z, 1 FR -x+z, 2 RL +x-z, 3 RR -x-z; -1 = all) under `dst`.
+func _extract(mi: MeshInstance3D, space: Node3D, dst: Node3D, q: int) -> AABB:
+	var xf := _rel(mi, space)
+	var out := AABB(); var first := true
+	for s in mi.mesh.get_surface_count():
+		if mi.mesh.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+			continue
+		var arr := mi.mesh.surface_get_arrays(s)
+		var V: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var I = arr[Mesh.ARRAY_INDEX]
+		var idx: PackedInt32Array = I if I is PackedInt32Array and not (I as PackedInt32Array).is_empty() else PackedInt32Array(range(V.size()))
+		var keep := PackedInt32Array()
+		for t in range(0, idx.size() - 2, 3):
+			var c: Vector3 = xf * ((V[idx[t]] + V[idx[t + 1]] + V[idx[t + 2]]) / 3.0)
+			var qq := (0 if c.x > 0.0 else 1) + (0 if c.z > 0.0 else 2)
+			if q < 0 or qq == q:
+				keep.append(idx[t]); keep.append(idx[t + 1]); keep.append(idx[t + 2])
+				for j in 3:
+					var p: Vector3 = xf * V[idx[t + j]]
+					if first:
+						out = AABB(p, Vector3.ZERO); first = false
+					else:
+						out = out.expand(p)
+		if keep.is_empty():
+			continue
+		# v26: keep ONLY the vertices this part uses. Before, every extracted
+		# wheel / lamp carried the full vertex array of its source mesh (all
+		# four wheels), so pivots had a car-wide AABB: the tyre re-centring in
+		# car.gd bailed out (wheels off their physics hubs on some cars),
+		# culling was wrong and the baked files were several times larger.
+		var remap := {}
+		var ni := PackedInt32Array(); ni.resize(keep.size())
+		var order := PackedInt32Array()
+		for t2 in keep.size():
+			var ov: int = keep[t2]
+			if not remap.has(ov):
+				remap[ov] = order.size()
+				order.append(ov)
+			ni[t2] = remap[ov]
+		var na := []
+		na.resize(Mesh.ARRAY_MAX)
+		var NV: PackedVector3Array = PackedVector3Array(); NV.resize(order.size())
+		for j2 in order.size(): NV[j2] = V[order[j2]]
+		na[Mesh.ARRAY_VERTEX] = NV
+		var SN = arr[Mesh.ARRAY_NORMAL]
+		if SN is PackedVector3Array and SN.size() == V.size():
+			var NN := PackedVector3Array(); NN.resize(order.size())
+			for j2 in order.size(): NN[j2] = SN[order[j2]]
+			na[Mesh.ARRAY_NORMAL] = NN
+		var SU = arr[Mesh.ARRAY_TEX_UV]
+		if SU is PackedVector2Array and SU.size() == V.size():
+			var NU := PackedVector2Array(); NU.resize(order.size())
+			for j2 in order.size(): NU[j2] = SU[order[j2]]
+			na[Mesh.ARRAY_TEX_UV] = NU
+		var SC = arr[Mesh.ARRAY_COLOR]
+		if SC is PackedColorArray and SC.size() == V.size():
+			var NC := PackedColorArray(); NC.resize(order.size())
+			for j2 in order.size(): NC[j2] = SC[order[j2]]
+			na[Mesh.ARRAY_COLOR] = NC
+		na[Mesh.ARRAY_INDEX] = ni
+		var am := ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, na)
+		am.surface_set_material(0, mi.get_active_material(s))
+		var part := MeshInstance3D.new()
+		part.mesh = am
+		part.transform = xf
+		dst.add_child(part)
+	return out
+
+## Builds pivot `name` at `centre` holding the merged parts collected in `tmp`.
+func _pivot(out: Node3D, name: String, centre: Vector3, tmp: Node3D, vis_end := 0.0) -> Node3D:
+	var pv := Node3D.new()
+	pv.name = name
+	pv.position = centre
+	out.add_child(pv)
+	if tmp.get_child_count() == 0:
+		return pv
+	pv.add_child(tmp)
+	tmp.position = -centre
+	var m := MeshInstance3D.new()
+	m.name = "Mesh"
+	m.mesh = merge(tmp, pv, [])
+	m.visibility_range_end = vis_end
+	pv.remove_child(tmp)
+	tmp.free()
+	pv.add_child(m)
+	return pv
+
+func _glassify(mi: MeshInstance3D) -> void:
+	for s in mi.mesh.get_surface_count():
+		var src := mi.get_active_material(s)
+		if src is BaseMaterial3D:
+			var g: BaseMaterial3D = src.duplicate()
+			g.resource_name = String(src.resource_name) + "_glass"
+			g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			g.albedo_color.a = minf(g.albedo_color.a, 0.3)
+			g.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mi.set_surface_override_material(s, g)
+
+## v25: per-side box of lamp triangles (sx = +1 left / -1 right of the car).
+func _side_box(list: Array, space: Node3D, sx: float) -> AABB:
+	var out := AABB(); var first := true
+	for mi_node in list:
+		var mi: MeshInstance3D = mi_node
+		var xf := _rel(mi, space)
+		for s in mi.mesh.get_surface_count():
+			if mi.mesh.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+				continue
+			var V: PackedVector3Array = mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]
+			for v in V:
+				var p: Vector3 = xf * v
+				if p.x * sx <= 0.02:
+					continue
+				if first:
+					out = AABB(p, Vector3.ZERO); first = false
+				else:
+					out = out.expand(p)
+	return out
+
+## v25: real mirrors. Mirror-glass triangles that face backwards are pulled
+## out of the body into Mir0 (left door), Mir1 (right door), Mir2 (rear-view)
+## with planar UVs; the plane (centre, normal, u, v, size) is stored as meta
+## so the game can render a true reflection into them.
+func _split_mirrors(list: Array, space: Node3D, eye: Vector3, half_w: float, out: Node3D) -> void:
+	var acc := []
+	for r in 3:
+		acc.append({"v": PackedVector3Array(), "n": PackedVector3Array(), "area_n": Vector3.ZERO, "cen": Vector3.ZERO, "area": 0.0})
+	for mi_node in list:
+		var mi: MeshInstance3D = mi_node
+		var xf := _rel(mi, space)
+		var nb := xf.basis.inverse().transposed()
+		var rest := ArrayMesh.new()
+		var took := false
+		var before := [acc[0].area, acc[1].area, acc[2].area]
+		for s in mi.mesh.get_surface_count():
+			if mi.mesh.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+				continue
+			var arr := mi.mesh.surface_get_arrays(s)
+			var V: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var N = arr[Mesh.ARRAY_NORMAL]
+			var I = arr[Mesh.ARRAY_INDEX]
+			var idx: PackedInt32Array = I if I is PackedInt32Array and not (I as PackedInt32Array).is_empty() else PackedInt32Array(range(V.size()))
+			var keep := PackedInt32Array()
+			for t in range(0, idx.size() - 2, 3):
+				var a: Vector3 = xf * V[idx[t]]
+				var b: Vector3 = xf * V[idx[t + 1]]
+				var c: Vector3 = xf * V[idx[t + 2]]
+				var cen := (a + b + c) / 3.0
+				var fn := Vector3.ZERO
+				if N is PackedVector3Array and N.size() == V.size():
+					fn = (nb * (N[idx[t]] + N[idx[t + 1]] + N[idx[t + 2]])).normalized()
+				else:
+					fn = (c - a).cross(b - a).normalized()
+				var reg := -1
+				if fn.z < -0.3:
+					if absf(cen.x) < 0.32 and cen.y > eye.y - 0.25 and cen.z > eye.z + 0.1 and cen.z < eye.z + 1.5:
+						reg = 2
+					elif absf(cen.x) > half_w * 0.6 and cen.z > eye.z - 0.4 and cen.z < eye.z + 2.0 and cen.y > eye.y - 0.8 and cen.y < eye.y + 0.3:
+						reg = 0 if cen.x > 0.0 else 1
+				if reg < 0:
+					keep.append(idx[t]); keep.append(idx[t + 1]); keep.append(idx[t + 2])
+					continue
+				took = true
+				var g: Dictionary = acc[reg]
+				var area := (b - a).cross(c - a).length() * 0.5
+				g.v.append(a); g.v.append(b); g.v.append(c)
+				g.n.append(fn); g.n.append(fn); g.n.append(fn)
+				g.area_n += fn * area
+				g.cen += cen * area
+				g.area += area
+			if not keep.is_empty():
+				var na := []
+				na.resize(Mesh.ARRAY_MAX)
+				for ch in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_COLOR]:
+					na[ch] = arr[ch]
+				na[Mesh.ARRAY_INDEX] = keep
+				rest.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, na)
+				rest.surface_set_material(rest.get_surface_count() - 1, mi.get_active_material(s))
+		if took and OS.has_environment("MIRDBG"):
+			var dbg := []
+			for r in 3:
+				dbg.append("%.4f" % (acc[r].area - before[r]))
+			print("    MESH ", _key(mi, space), " cum areas ", dbg)
+		if took:
+			var sib := MeshInstance3D.new()
+			sib.transform = mi.transform
+			if rest.get_surface_count() > 0:
+				sib.mesh = rest
+				mi.get_parent().add_child(sib)
+			mi.visible = false
+	for r in 3:
+		var g: Dictionary = acc[r]
+		if g.area < 0.0015:
+			print("  mirror %d: none (area %.4f)" % [r, g.area])
+			continue
+		var n: Vector3 = (g.area_n as Vector3).normalized()
+		var c0: Vector3 = g.cen / g.area
+		var vv := (Vector3.UP - n * n.y).normalized()
+		var uu := n.cross(vv)
+		var u0 := INF; var u1 := -INF; var v0 := INF; var v1 := -INF
+		for p in (g.v as PackedVector3Array):
+			var d: Vector3 = p - c0
+			u0 = minf(u0, d.dot(uu)); u1 = maxf(u1, d.dot(uu))
+			v0 = minf(v0, d.dot(vv)); v1 = maxf(v1, d.dot(vv))
+		var w := u1 - u0; var h := v1 - v0
+		var uv := PackedVector2Array()
+		for p in (g.v as PackedVector3Array):
+			var d: Vector3 = p - c0
+			uv.append(Vector2((d.dot(uu) - u0) / w, 1.0 - (d.dot(vv) - v0) / h))
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = g.v
+		arrays[Mesh.ARRAY_NORMAL] = g.n
+		arrays[Mesh.ARRAY_TEX_UV] = uv
+		var am := ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var gm := StandardMaterial3D.new()
+		gm.albedo_color = Color(0.55, 0.6, 0.65)
+		gm.metallic = 1.0
+		gm.roughness = 0.05
+		am.surface_set_material(0, gm)
+		var m := MeshInstance3D.new()
+		m.name = "Mir%d" % r
+		m.mesh = am
+		m.set_meta("c", c0 + uu * (u0 + u1) * 0.5 + vv * (v0 + v1) * 0.5)
+		m.set_meta("n", n)
+		m.set_meta("u", uu)
+		m.set_meta("v", vv)
+		m.set_meta("size", Vector2(w, h))
+		out.add_child(m)
+		print("  mirror %d: tris=%d size=%.3fx%.3f c=%s n=%s" % [r, (g.v as PackedVector3Array).size() / 3, w, h, m.get_meta("c"), n])
+
+func bake_car(id: String) -> void:
+	var t0 := Time.get_ticks_msec()
+	var prof: Dictionary = Save.CARS[id]
+	var cfg: Dictionary = prof.bake
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var raw: Node3D = (load(prof.model) as PackedScene).instantiate()
+	holder.add_child(raw)
+	await process_frame
+	# skinned parts (e.g. the GT500 rig): freeze the rest pose into plain meshes
+	for n in raw.find_children("*", "MeshInstance3D", true, false):
+		var sk: MeshInstance3D = n
+		if sk.mesh and sk.skin and sk.get_node_or_null(sk.skeleton) is Skeleton3D:
+			var baked: ArrayMesh = sk.bake_mesh_from_current_skeleton_pose()
+			for si in sk.mesh.get_surface_count():
+				baked.surface_set_material(si, sk.get_active_material(si))
+			sk.skin = null
+			sk.skeleton = NodePath()
+			sk.mesh = baked
+	# bone-attached parts: place them at their bone (headless never runs the
+	# BoneAttachment3D update), then detach so nothing overrides it later
+	for n in raw.find_children("*", "BoneAttachment3D", true, false):
+		var ba: BoneAttachment3D = n
+		var skel := ba.get_parent() as Skeleton3D
+		if skel and ba.bone_idx >= 0:
+			var xf := skel.get_bone_global_pose(ba.bone_idx)
+			var holder2 := Node3D.new()
+			holder2.transform = xf
+			skel.add_child(holder2)
+			for ch in ba.get_children():
+				ba.remove_child(ch)
+				holder2.add_child(ch)
+	var cat := {"wheel": [], "steer": [], "head": [], "tail": [], "ind": [], "mir": [], "cage": [], "body": []}
+	for n in raw.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = n
+		if mi.mesh == null or mi.mesh.get_surface_count() == 0:
+			continue
+		var k := _key(mi, raw)
+		if _hit(k, cfg.get("drop", [])):
+			mi.visible = false
+			continue
+		if _hit(k, cfg.get("glass", [])):
+			_glassify(mi)
+		if _hit(k, cfg.steer):
+			cat.steer.append(mi)
+		elif _hit(k, cfg.wheels) and not _hit(k, cfg.get("wheel_skip", [])):
+			cat.wheel.append(mi)
+		elif _hit(k, cfg.head):
+			cat.head.append(mi)
+		elif _hit(k, cfg.tail):
+			cat.tail.append(mi)
+		elif _hit(k, cfg.ind):
+			cat.ind.append(mi)
+		elif _hit(k, cfg.get("cage", ["rollcage"])):
+			cat.cage.append(mi)   # v25: own node so mirrors can look past it
+		elif _hit(k, cfg.get("mirror", [])):
+			cat.mir.append(mi)
+			cat.body.append(mi)
+		else:
+			cat.body.append(mi)
+	# orientation: length along Z, headlights toward +Z
+	var wb := _box(cat.wheel, holder)
+	if wb.size.x > wb.size.z:
+		raw.rotation.y += PI * 0.5
+	var fz := _box(cat.head, holder).get_center().z if not cat.head.is_empty() else _box(cat.steer, holder).get_center().z
+	if fz < _box(cat.wheel, holder).get_center().z:
+		raw.rotation.y += PI
+	# real length, centred, tyres on y = 0
+	var all: Array = cat.body + cat.cage + cat.wheel + cat.steer + cat.head + cat.tail + cat.ind
+	var a := _box(all, holder)
+	var s: float = float(prof.len) / a.size.z
+	raw.scale *= s
+	raw.position *= s
+	a = _box(all, holder)
+	wb = _box(cat.wheel, holder)
+	var r_est := wb.size.z * 0.0  # placeholder, refined below
+	raw.position -= Vector3(a.get_center().x, 0.0, a.get_center().z)
+	# tyre radius from the front-left tyre's horizontal extent
+	var probe := Node3D.new()
+	var pb := AABB(); var pf := true
+	for mi in cat.wheel:
+		var b := _extract(mi, holder, probe, 0)
+		if b.size != Vector3.ZERO:
+			pb = b if pf else pb.merge(b)
+			pf = false
+	probe.free()
+	r_est = pb.size.z * 0.5
+	raw.position.y -= pb.end.y - 2.0 * r_est
+	var out := Node3D.new()
+	out.name = "CarLite"
+	# mirrors need the driver's eye: same formula as the "eye" meta below
+	var pre_eye := _box(cat.steer, holder).get_center() + Vector3(0.0, 0.29, -0.52)
+	if prof.has("eye"):
+		pre_eye = prof.eye
+	_split_mirrors(cat.mir, holder, pre_eye, a.size.x * 0.5, out)
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	var skip: Array = cat.wheel + cat.steer + cat.head + cat.tail + cat.ind + cat.cage
+	body.mesh = merge(holder, holder, skip)
+	out.add_child(body)
+	# wheels by quadrant
+	var radius := 0.0
+	var wheel_pos := []
+	for q in 4:
+		var tmp := Node3D.new()
+		var box := AABB(); var first := true
+		for mi in cat.wheel:
+			var b := _extract(mi, holder, tmp, q)
+			if b.size != Vector3.ZERO:
+				box = b if first else box.merge(b)
+				first = false
+		radius += box.size.z * 0.125
+		var wc := Vector3(box.get_center().x, box.end.y - box.size.z * 0.5, box.get_center().z)
+		wheel_pos.append(wc)
+		_pivot(out, "W%d" % q, wc, tmp)
+	# steering wheel
+	var st_tmp := Node3D.new()
+	var sb := AABB(); var sf := true
+	for mi in cat.steer:
+		var b := _extract(mi, holder, st_tmp, -1)
+		sb = b if sf else sb.merge(b)
+		sf = false
+	_pivot(out, "Steer", sb.get_center(), st_tmp, 40.0)
+	if not cat.cage.is_empty():
+		var cg_tmp := Node3D.new()
+		for mi in cat.cage:
+			_extract(mi, holder, cg_tmp, -1)
+		_pivot(out, "Cage", Vector3.ZERO, cg_tmp, 60.0)
+	# lamps
+	for nm in ["head", "tail"]:
+		var tmp := Node3D.new()
+		var lb := AABB(); var lf := true
+		for mi in cat[nm]:
+			var b := _extract(mi, holder, tmp, -1)
+			lb = b if lf else lb.merge(b)
+			lf = false
+		_pivot(out, nm.capitalize(), Vector3.ZERO, tmp, 60.0)
+		out.set_meta(nm + "_aabb", lb if not lf else AABB())
+		# v25: each side's lens on its own, so the light sits inside the lamp
+		out.set_meta(nm + "_l", _side_box(cat[nm], holder, 1.0))
+		out.set_meta(nm + "_r", _side_box(cat[nm], holder, -1.0))
+	for q in 4:
+		var tmp := Node3D.new()
+		var ib := AABB(); var inf := true
+		for mi in cat.ind:
+			var b := _extract(mi, holder, tmp, q)
+			if b.size != Vector3.ZERO:
+				ib = b if inf else ib.merge(b)
+				inf = false
+		if not inf:
+			_pivot(out, "Ind%d" % q, Vector3.ZERO, tmp, 60.0)
+			out.set_meta("ind%d" % q, ib)
+	# v46: microbus -- separate sliding door + passenger bench rows
+	if bool(Save.CARS[id].get("van", false)):
+		preload("res://scripts/van_kit.gd").bake_van(out)
+	var proxy := MeshInstance3D.new()
+	proxy.name = "Proxy"
+	proxy.mesh = make_proxy(out, [])
+	out.add_child(proxy)
+	var bab: AABB = body.mesh.get_aabb() if body.mesh else a
+	out.set_meta("body_aabb", bab)
+	out.set_meta("wheel_radius", radius)
+	out.set_meta("model_y", 0.0)
+	out.set_meta("steer_centre", sb.get_center())
+	var eye := sb.get_center() + Vector3(0.0, 0.29, -0.52)
+	eye.y = minf(eye.y, bab.end.y - 0.13)
+	out.set_meta("eye", eye)
+	_own(out, out)
+	var ps := PackedScene.new()
+	ps.pack(out)
+	var err := ResourceSaver.save(ps, OUT + id + ".scn", ResourceSaver.FLAG_COMPRESS)
+	print("BAKED %s err=%d size=%s r=%.3f wheels=%s steer=%s eye=%s head=%s tail=%s ind=%d ms=%d" % [id, err, bab.size, radius, wheel_pos, sb, eye, out.get_meta("head_aabb"), out.get_meta("tail_aabb"), cat.ind.size(), Time.get_ticks_msec() - t0])
+	holder.queue_free()
+	out.free()
+
+func run() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
+	var ids: Array = OS.get_cmdline_user_args() if OS.get_cmdline_user_args().size() > 0 else Save.CARS.keys()
+	for id in ids:
+		if bool(Save.CARS[id].get("bike", false)): continue   # v42: bikes have their own baker
+		await bake_car(id)
+		await process_frame
+	print("BAKE DONE")
+	quit(0)

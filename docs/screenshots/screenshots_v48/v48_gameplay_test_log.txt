@@ -1,0 +1,36 @@
+V48TEST player hiace at (-5.3, 0.422428, -60) mode=micro
+V48TEST map_min=(-310, -700) size=(620, 1010) grid=310x505
+V48TEST v48 nodes in baked city: 556
+V48TEST drive old->district { "from": (4, -0.023399, -229.9988), "to": (2.113948, 0.009418, -427.672), "vmax_kmh": 88.7986793518066, "y_range": 0.15616912767291, "v_end_kmh": 0.00907922973856, "sudden_stop_kmh": 75.9214651107788 }
+V48TEST fell_through=false
+V48TEST shot 01_drive_into_district
+V48TEST repeat 0 high-speed run into the square: { "from": (3.5, -0.023399, -229.9988), "to": (12.86457, 0.235065, -456.1393), "vmax_kmh": 93.5943901062012, "y_range": 1.02117600291967, "v_end_kmh": 2.84064452648163, "sudden_stop_kmh": 57.6164211273193 } fell_through=false
+V48TEST repeat 1 high-speed run into the square: { "from": (7, -0.016898, -230.0001), "to": (6.743831, -0.00115, -259.8614), "vmax_kmh": 40.6134990692139, "y_range": 0.03075526095927, "v_end_kmh": 0.78671196699142, "sudden_stop_kmh": 14.5268817901611 } fell_through=false
+V48TEST repeat 2 high-speed run into the square: { "from": (10.64605, 0.15019, -230.0065), "to": (10.57956, 0.151394, -251.4267), "vmax_kmh": 36.9735260009766, "y_range": 0.0460038036108, "v_end_kmh": 0.03395585417747, "sudden_stop_kmh": 25.7707706451416 } fell_through=false
+V48TEST repeat 3 high-speed run into the square: { "from": (3.499998, -0.016904, -229.9994), "to": (3.498514, -0.001303, -434.1498), "vmax_kmh": 74.3727172851563, "y_range": 0.01850223680958, "v_end_kmh": 74.3727172851563, "sudden_stop_kmh": 0 } fell_through=false
+V48TEST gps path old city -> district points=251
+V48TEST v48 bump colliders found by raycast on side streets: 6 first=(-268, 0.074349, -317)
+V48TEST over bump at (-268, 0.074349, -317): { "from": (-268, -0.016903, -291.9987), "to": (-268, -0.000725, -328.4413), "vmax_kmh": 40.1968700408936, "y_range": 0.07393470872194, "v_end_kmh": 40.1968700408936, "sudden_stop_kmh": 0 }
+V48TEST east street run (bumps) { "from": (-140.0009, -0.016902, -367), "to": (-47.44889, 0.004782, -367), "vmax_kmh": 57.6767601013184, "y_range": 0.01850941637531, "v_end_kmh": 57.3993553161621, "sudden_stop_kmh": 0 }
+V48TEST drive into block/buildings { "from": (-140, -0.016873, -371.9994), "to": (-139.9999, 0.184353, -377.7962), "vmax_kmh": 18.3337131500244, "y_range": 0.20419182442129, "v_end_kmh": 0.00002895106081, "sudden_stop_kmh": 16.3925800323486 }
+V48TEST player hiace at (-5.3, 0.08928, -60) mode=micro
+V48TEST map_min=(-310, -700) size=(620, 1010) grid=310x505
+V48TEST v48 nodes in baked city: 556
+V48TEST signal cycle (1 s steps): rrrrrrrrrrrrrrrggggggggggggyyyrrrrrrrrrrrrrrrggggggggggggyyy
+V48TEST shot 02_square_day
+V48TEST shot 03_axis_day
+V48TEST shot 04_mosque_day
+V48TEST shot 05_hawari_day
+V48TEST shot 06_roofs_day
+V48TEST shot 07_footbridge_day
+V48TEST shot 08_corniche_day
+V48TEST shot 09_hospital_day
+V48TEST shot 10_police_day
+V48TEST shot 11_church_day
+V48TEST shot 12_aerial_day
+V48TEST night factor 1
+V48TEST shot 02_square_night
+V48TEST shot 03_axis_night
+V48TEST shot 05_hawari_night
+V48TEST shot 07_footbridge_night
+V48TEST DONE

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#102431"/><stop offset="1" stop-color="#061017"/></linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#36f0c5"/><stop offset="1" stop-color="#08a8c1"/></linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <path d="M66 360 L150 92 M446 360 L362 92" fill="none" stroke="#25404b" stroke-width="7" stroke-linecap="round"/>
+  <path d="M256 92 V140 M256 184 V232 M256 276 V324 M256 368 V416" stroke="#52727d" stroke-width="8" stroke-linecap="round"/>
+  <g filter="url(#glow)">
+    <path d="M151 203 Q165 184 189 180 L213 130 Q223 112 245 112 H267 Q289 112 299 130 L323 180 Q347 184 361 203 L380 247 V337 Q380 356 361 356 H151 Q132 356 132 337 V247 Z" fill="url(#teal)" stroke="#b0ffef" stroke-width="5"/>
+    <path d="M204 177 L224 138 Q228 131 238 131 H274 Q284 131 288 138 L308 177 Z" fill="#173443" stroke="#9afce8" stroke-width="4"/>
+    <path d="M153 225 Q174 213 195 213 H317 Q338 213 359 225 L367 249 H145 Z" fill="#183442"/>
+    <rect x="143" y="258" width="26" height="54" rx="10" fill="#e6fff9"/>
+    <rect x="343" y="258" width="26" height="54" rx="10" fill="#e6fff9"/>
+    <rect x="151" y="331" width="58" height="40" rx="15" fill="#071018"/>
+    <rect x="303" y="331" width="58" height="40" rx="15" fill="#071018"/>
+    <path d="M190 288 H322" stroke="#9afce8" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <circle cx="256" cy="421" r="33" fill="#0d1c25" stroke="#36f0c5" stroke-width="5"/>
+  <path d="M239 421 H273 M256 404 V438" stroke="#36f0c5" stroke-width="6" stroke-linecap="round"/>
+</svg>
