@@ -2508,6 +2508,8 @@ func _show_hud(on: bool) -> void:
 	if on:
 		_layout_hud()
 
+var _hud_money := -1
+var _hud_info_t := 0.0
 func _update_hud() -> void:
 	if player == null:
 		return
@@ -2523,15 +2525,23 @@ func _update_hud() -> void:
 	if touch.gear.node.label != player.selector:
 		touch.gear.node.label = player.selector
 		touch.gear.node.queue_redraw()
-	lbl_money.text = _fmt_money(int(Save.data.money))
-	var hh := int(time_of_day)
-	var mm := int((time_of_day - hh) * 60)
-	var flags := []
-	if player.tcs_active: flags.append("TCS")
-	if player.abs_active: flags.append("ABS")
-	if not player.engine_on: flags.append(tr2("ENGINE OFF", "الموتور مقفول"))
-	if player.damage > 65.0: flags.append(tr2("ENGINE DAMAGE", "عطل موتور"))
-	lbl_info.text = "%02d:%02d   %s  %.1f km   %s" % [hh, mm, (tr2("Rain", "مطر") if raining else ""), float(Save.data.odometer), "  ".join(flags)]
+	# v56: Arabic text shaping is expensive on weak CPUs -- only re-rasterize
+	# these labels when their content really changes / 4x a second.
+	var money_now := int(Save.data.money)
+	if money_now != _hud_money:
+		_hud_money = money_now
+		lbl_money.text = _fmt_money(money_now)
+	_hud_info_t -= get_process_delta_time()
+	if _hud_info_t <= 0.0:
+		_hud_info_t = 0.25
+		var hh := int(time_of_day)
+		var mm := int((time_of_day - hh) * 60)
+		var flags := []
+		if player.tcs_active: flags.append("TCS")
+		if player.abs_active: flags.append("ABS")
+		if not player.engine_on: flags.append(tr2("ENGINE OFF", "الموتور مقفول"))
+		if player.damage > 65.0: flags.append(tr2("ENGINE DAMAGE", "عطل موتور"))
+		lbl_info.text = "%02d:%02d   %s  %.1f km   %s" % [hh, mm, (tr2("Rain", "مطر") if raining else ""), float(Save.data.odometer), "  ".join(flags)]
 	for nm in ["ind_l", "ind_r", "hazard"]:
 		var want: int = {"ind_l": -1, "ind_r": 1, "hazard": 2}[nm]
 		var act: bool = player.indicator == want and player.blink_on
