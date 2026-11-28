@@ -1,0 +1,55 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: android-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Godot 4.3 headless
+        run: |
+          curl -sL -o godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -qo godot.zip
+          chmod +x Godot_v4.3-stable_linux.x86_64
+
+      - name: Download export templates
+        run: |
+          curl -sL -o templates.tpz https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates/4.3.stable
+          unzip -qo templates.tpz -d ~/.local/share/godot/export_templates/4.3.stable
+          mv ~/.local/share/godot/export_templates/4.3.stable/templates/* ~/.local/share/godot/export_templates/4.3.stable/
+
+      - name: Configure editor settings
+        run: |
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_SDK_ROOT" "$JAVA_HOME" > ~/.config/godot/editor_settings-4.3.tres
+
+      - name: Import assets
+        run: timeout 1500 ./Godot_v4.3-stable_linux.x86_64 --headless --path . --import || timeout 900 ./Godot_v4.3-stable_linux.x86_64 --headless --path . --import
+
+      - name: Export APK
+        run: |
+          mkdir -p build
+          ./Godot_v4.3-stable_linux.x86_64 --headless --path . --export-release "Android" build/Asfalt.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Asfalt-apk
+          path: build/Asfalt.apk
+
+      - name: Publish to rolling "latest" release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view latest --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create latest --repo "$GITHUB_REPOSITORY" --title "Latest build" --notes "Rolling latest APK build of ع الأسفلت" || true
+          gh release upload latest build/Asfalt.apk --repo "$GITHUB_REPOSITORY" --clobber
