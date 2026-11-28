@@ -46,7 +46,10 @@ func _ready() -> void:
 	# freeze for a minute (Android "not responding") on the city file.
 	if ResourceLoader.exists(CITY):
 		_paths.append(CITY)
-	for id in Save.CARS.keys():
+	# v56: weak phones only preload the car you'll actually drive; the rest
+	# load on demand later (saves a big chunk of boot RAM on <=3 GB phones).
+	var preload_ids: Array = [String(Save.data.get("selected", Save.DEFAULT_CAR))] if Save.low_end() else Save.CARS.keys()
+	for id in preload_ids:
 		var m := String(Save.CARS[id].model)
 		if ResourceLoader.exists("res://assets/cars/lite/%s.scn" % id):
 			m = "res://assets/cars/lite/%s.scn" % id
