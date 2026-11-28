@@ -195,6 +195,8 @@ func _ready() -> void:
 	# the baked one-draw stand-in is now fine enough to take over at ~10 m.
 	# v50: swap far away (22 m+) so the colour/shape change is never noticed
 	Car.hlod_near = [22.0, 26.0, 32.0, 40.0][q0]
+	if Save.low_end():
+		Car.hlod_near = minf(Car.hlod_near, 13.0)
 	CityScript.lamp_budget = [2, 6, 8, 12][q0]
 	# v17: load the pre-baked city (instant); fall back to live generation
 	# when the bake is missing or "--live-city" is passed.
@@ -228,7 +230,7 @@ func _ready() -> void:
 	_build_gps()
 	_build_garage_room()
 	_add_two_way_paths()
-	_spawn_traffic(26 if Save.low_end() else [44, 60, 76, 92][int(Save.setting("quality"))])
+	_spawn_traffic(14 if Save.low_end() else [44, 60, 76, 92][int(Save.setting("quality"))])
 	_build_people()
 	_scale_visibility()
 	_apply_parked_hlod()
@@ -3224,10 +3226,12 @@ func _apply_quality() -> void:
 	CityScript.lamp_budget = [2, 6, 8, 12][q]
 	if Save.low_end() and q == 0:
 		# v49 weak phones: lower render scale, shorter view, no shadows/fog-glow
-		_res_max = 0.62
+		_res_max = 0.58
 		get_viewport().scaling_3d_scale = _res_max
+		# v56: swap mesh LODs much earlier -- biggest vertex saver on old GPUs
+		get_viewport().mesh_lod_threshold = 14.0
 		# v50: view distance back to 320 m with a light fog veil at the edge
-		cam.far = 320.0
+		cam.far = 280.0
 		env.fog_enabled = true
 		_fog_base = 0.0055
 		env.fog_density = _fog_base
@@ -3243,7 +3247,7 @@ func _apply_quality() -> void:
 func _scale_visibility() -> void:
 	var f: float = [0.5, 0.8, 1.0, 1.25][clampi(int(Save.setting("quality")), 0, 3)]
 	if Save.low_end():
-		f = minf(f, 0.4)
+		f = minf(f, 0.32)
 	if is_equal_approx(f, 1.0):
 		return
 	var stack: Array = [city]
@@ -3255,7 +3259,7 @@ func _scale_visibility() -> void:
 			# shrunk -- they popped in right next to the player on weak phones.
 			# Small details keep at least 60 m.
 			if g.visibility_range_begin <= 0.0 and g.visibility_range_end < 150.0:
-				g.visibility_range_end = maxf(g.visibility_range_end * f, 60.0)
+				g.visibility_range_end = maxf(g.visibility_range_end * f, 45.0 if Save.low_end() else 60.0)
 		stack.append_array(n.get_children())
 
 ## v26: parked cars in the baked city kept the bake-time swap distance (and
@@ -3293,7 +3297,7 @@ func _dynamic_resolution(dt: float) -> void:
 	_fps_frames = 0
 	var vp := get_viewport()
 	if fps < 50.0:
-		vp.scaling_3d_scale = maxf(0.5, vp.scaling_3d_scale - 0.05)
+		vp.scaling_3d_scale = maxf(0.45 if Save.low_end() else 0.5, vp.scaling_3d_scale - 0.05)
 	elif fps > 58.0 and vp.scaling_3d_scale < _res_max:
 		vp.scaling_3d_scale = minf(_res_max, vp.scaling_3d_scale + 0.025)
 
@@ -4646,7 +4650,7 @@ func _build_people() -> void:
 	people.name = "People"
 	people.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(people)
-	people.build(city, self, 16 if Save.low_end() else [36, 56, 80, 110][clampi(int(Save.setting("quality")), 0, 3)], _char_id())
+	people.build(city, self, 8 if Save.low_end() else [36, 56, 80, 110][clampi(int(Save.setting("quality")), 0, 3)], _char_id())
 
 func _add_two_way_paths() -> void:
 	if city.traffic_paths.size() > 10:

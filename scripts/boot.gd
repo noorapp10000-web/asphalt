@@ -34,6 +34,10 @@ const TIPS := [
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# v56: weak phones run physics at 30 Hz (interpolation keeps it smooth) --
+	# halves the CPU cost of traffic + suspension on quad-core chips.
+	if Save.low_end():
+		Engine.physics_ticks_per_second = 30
 	_build_ui()
 	Bgm.play("loading")
 	_paths.append(MAIN)
