@@ -449,7 +449,7 @@ func _update_daylight() -> void:
 
 func _build_rain() -> void:
 	rain = CPUParticles3D.new()
-	rain.amount = 700
+	rain.amount = 300 if Save.low_end() else 700
 	rain.lifetime = 0.9
 	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	rain.emission_box_extents = Vector3(18, 0.5, 18)
