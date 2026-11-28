@@ -233,6 +233,7 @@ func _ready() -> void:
 	_spawn_traffic(14 if Save.low_end() else [44, 60, 76, 92][int(Save.setting("quality"))])
 	_build_people()
 	_scale_visibility()
+	_merge_city_multimeshes()
 	_apply_parked_hlod()
 	_apply_quality()
 	if _shot_mode == "" or _shot_mode == "intro":
@@ -3275,6 +3276,77 @@ func _scale_visibility() -> void:
 ## v26: parked cars in the baked city kept the bake-time swap distance (and
 ## _scale_visibility shrank their bodies but not their stand-ins, leaving a
 ## gap where parked cars vanished). Re-apply the quality's swap distance.
+
+## v56: the bake scatters thousands of tiny MultiMeshInstance3D nodes (one per
+## building per prop type -- ~5k draw calls downtown). Merge them by
+## (mesh, material, range, 150 m cell) so identical props render in a handful
+## of draws while culling stays local.
+func _merge_city_multimeshes() -> void:
+	var t0 := Time.get_ticks_msec()
+	var groups := {}
+	var stack: Array = [city]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MultiMeshInstance3D:
+			var mmi := n as MultiMeshInstance3D
+			var mm := mmi.multimesh
+			if mm == null or mm.mesh == null or mm.use_custom_data or mm.instance_count == 0:
+				continue
+			var mat_id := 0
+			if mm.mesh.get_surface_count() > 0 and mm.mesh.surface_get_material(0):
+				mat_id = mm.mesh.surface_get_material(0).get_instance_id()
+			var o := mmi.global_position
+			var key := "%s|%s|%s|%s|%s|%d|%d" % [
+				mm.mesh.get_instance_id(), mm.use_colors, mat_id,
+				mmi.material_override.get_instance_id() if mmi.material_override else 0,
+				mmi.visibility_range_end, int(floor(o.x / 150.0)), int(floor(o.z / 150.0))]
+			if not groups.has(key):
+				groups[key] = {"mesh": mm.mesh, "colors": mm.use_colors, "mat": mmi.material_override, "range": mmi.visibility_range_end, "xf": [], "col": [], "nodes": []}
+			var g: Dictionary = groups[key]
+			var base := mmi.global_transform
+			for i in mm.instance_count:
+				(g.xf as Array).append(base * mm.get_instance_transform(i))
+				if mm.use_colors:
+					(g.col as Array).append(mm.get_instance_color(i))
+			(g.nodes as Array).append(mmi)
+		else:
+			stack.append_array(n.get_children())
+	var merged := 0
+	var removed := 0
+	for key in groups:
+		var g: Dictionary = groups[key]
+		var gnodes: Array = g.nodes
+		if gnodes.size() < 2:
+			continue
+		var mm2 := MultiMesh.new()
+		mm2.transform_format = MultiMesh.TRANSFORM_3D
+		mm2.use_colors = g.colors
+		mm2.mesh = g.mesh
+		var xfs: Array = g.xf
+		mm2.instance_count = xfs.size()
+		var cols: Array = g.col
+		for i in xfs.size():
+			mm2.set_instance_transform(i, xfs[i])
+			if g.colors:
+				mm2.set_instance_color(i, cols[i])
+		var host := MultiMeshInstance3D.new()
+		host.name = "MMMerged"
+		host.multimesh = mm2
+		if g.mat:
+			host.material_override = g.mat
+		var r: float = g.range
+		# tiny props with no range cap (windows) would now span a whole cell;
+		# on weak phones they are sub-pixel past ~140 m anyway.
+		if r <= 0.0 and Save.low_end():
+			r = 140.0
+		host.visibility_range_end = r
+		city.add_child(host)
+		merged += 1
+		removed += gnodes.size() - 1
+		for old in gnodes:
+			(old as Node).queue_free()
+	print("v56 mm-merge: %d merged nodes, %d originals removed, %d ms" % [merged, removed, Time.get_ticks_msec() - t0])
+
 func _apply_parked_hlod() -> void:
 	var stack: Array = [city]
 	while not stack.is_empty():
