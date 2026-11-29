@@ -14,6 +14,7 @@ extends RefCounted
 ## boards are individual meshes because each carries its own texture.
 
 const Catalog := preload("res://scripts/shop_catalog.gd")
+const Sign3D := preload("res://scripts/shop_sign3d.gd")
 const WorldData := preload("res://scripts/world_data.gd")
 const GF := 4.6          # ground-floor height (matches building shader)
 const DEPTH := 4.2       # visible shop depth behind the glass
@@ -592,67 +593,6 @@ func _front(kind: String, uw: float, frame: Material, shutter: Material) -> void
 			bx(frame, gw, 0.07, 0.08, 0, 3.05, -0.25, VIS)
 			bx(shutter, gw, 0.15, 0.03, 0, 3.12, -0.15, VIS_OUT)
 
-## The real sign board, with frame variations, plus optional blade sign.
-func _sign_board(e: Array, uw: float, frame: Material) -> void:
-	var tex: Texture2D = load("res://assets/signs/%s.webp" % e[0])
-	var aspect: float = e[3]
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = tex
-	mat.roughness = 0.45
-	mat.emission_enabled = true
-	mat.emission_texture = tex
-	mat.emission = Color(1, 1, 1)
-	mat.emission_energy_multiplier = 0.1
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	sign_mats.append(mat)
-	var max_w := uw - 0.5
-	var max_h := 1.0
-	var sw := max_w
-	var sh := sw / aspect
-	if sh > max_h:
-		sh = max_h
-		sw = sh * aspect
-	var cy_ := 3.98
-	var style := rng.randi() % 3
-	if uw > 9.0:
-		style = 2   # wide shops carry a full-length fascia band
-	var z := 0.12
-	match style:
-		0:   # flat panel on a frame
-			bx(frame, sw + 0.12, sh + 0.12, 0.08, 0, cy_, 0.06, VIS_OUT * 1.4, true)
-		1:   # lightbox
-			bx(M.dark, sw + 0.06, sh + 0.06, 0.28, 0, cy_, 0.0, VIS_OUT * 1.4, true)
-			z = 0.15
-		_:   # fascia band across the whole unit
-			bx(frame, uw - 0.1, 1.1, 0.12, 0, cy_, 0.0, VIS_OUT * 1.4, true)
-			z = 0.07
-	var q := QuadMesh.new()
-	q.size = Vector2(sw, sh)
-	var mi := MeshInstance3D.new()
-	mi.mesh = q
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.transform = Transform3D(Basis(Vector3.UP, _yaw), P(0, cy_, z))
-	mi.visibility_range_end = 230.0
-	city.add_child(mi)
-	# blade sign sticking out from the pier on some shops
-	if rng.randf() < 0.3 and uw > 4.5:
-		var bw := 0.9
-		var bh := bw / aspect
-		var side := 1.0 if rng.randf() < 0.5 else -1.0
-		var bq := QuadMesh.new()
-		bq.size = Vector2(bw, bh)
-		for face in [1.0, -1.0]:
-			var b := MeshInstance3D.new()
-			b.mesh = bq
-			b.material_override = mat
-			b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var yaw2: float = _yaw + side * float(face) * PI * 0.5
-			b.transform = Transform3D(Basis(Vector3.UP, yaw2), P(side * (uw * 0.5 - 0.16) + side * float(face) * 0.03, 2.9, 0.75))
-			b.visibility_range_end = 120.0
-			city.add_child(b)
-		bx(M.steel, 0.04, 0.04, 0.9, side * (uw * 0.5 - 0.16), 2.9 + bh * 0.5 + 0.05, 0.6, VIS)
-
 func _awning(uw: float, ly := 3.25) -> void:
 	var pair: Array = _pick(M.awnings)
 	var n := maxi(int((uw - 0.6) / 0.45), 4)
@@ -758,7 +698,7 @@ func _shop(sl: Dictionary, uw: float) -> void:
 			floor_m = _pick([M.floors[0], M.floors[5], M.floors[6]])
 	_shell(uw, wall, floor_m, light, frame, dark_ceiling)
 	_front(front, uw, frame, shutter)
-	_sign_board(e, uw, frame)
+	Sign3D.build(self, tag, arch, uw)
 	if awning and arch != "pharmacy":
 		_awning(uw)
 	if rng.randf() < 0.35:

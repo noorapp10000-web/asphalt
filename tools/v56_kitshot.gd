@@ -115,10 +115,18 @@ func _label(text: String, pos: Vector3, size: int, col: Color, yaw := 0.0, billb
 	var mi := MeshInstance3D.new()
 	var tm := TextMesh.new()
 	tm.text = text
+	tm.font = load("res://assets/fonts/Almarai-Bold.ttf")
 	tm.font_size = mini(size, 64)
 	tm.depth = 0.02
 	mi.mesh = tm
-	mi.material_override = (load("res://scripts/city_kit.gd") as GDScript).material()
+	# truthfully preview the baked letter colour (game bakes it per-vertex)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = 0.45
+	m.emission_enabled = true
+	m.emission = col
+	m.emission_energy_multiplier = 0.35 * 0.6
+	mi.material_override = m
 	mi.position = pos
 	mi.rotation.y = yaw
 	add_child(mi)
