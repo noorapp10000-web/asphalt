@@ -458,6 +458,8 @@ func civic(kind: String, r: Rect2) -> void:
 func _hospital(hx: float, hz: float) -> void:
 	compound(hx - 0.5, hz - 0.5, 0.0, 9.0, M.rail)
 	map_rect(-hx, -hz, hx, hz, Color(0.86, 0.84, 0.86))
+	# v65: asphalt yard over the bright civic slab (same fix as police/fire)
+	b(M.asphalt, hx * 2.0 - 2.0, 0.02, hz * 2.0 - 2.0, 0, G + 0.025, 0, 0.0, false)
 	# main ward block (7 floors) + emergency wing
 	office(0, -hz + 14.0, hx * 2.0 - 10.0, 16.0, 7, M.white_wall, M.glass_blue)
 	entrance(0, -hz + 22.0, 8.0, "مستشفى أركب العام", Color(0.85, 0.05, 0.05))

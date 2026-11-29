@@ -1295,6 +1295,31 @@ func _lm_hospital() -> void:
 	k.style(YEL, 0.7)
 	k.box(Vector3(0.2, 0.11, 6.1), ep + rot * Vector3(-2.4, 0.3, 8.9), rot * Basis(Vector3.RIGHT, ang))
 	k.box(Vector3(0.2, 0.11, 6.1), ep + rot * Vector3(2.4, 0.3, 8.9), rot * Basis(Vector3.RIGHT, ang))
+	# two kit-built ambulances at the ER bay (white van, red stripe, cross, light bar)
+	for q in 2:
+		var ap := ep + rot * Vector3(-7.0 + q * 6.5, 0, 7.5 + q * 1.5)
+		k.style(WHITE, 0.45)
+		k.box(Vector3(2.2, 2.0, 4.6), ap + rot * Vector3(0, 1.6, -0.4), rot, true)
+		k.box(Vector3(2.1, 1.1, 1.6), ap + rot * Vector3(0, 1.15, 2.6), rot, true)
+		k.style(Color(0.85, 0.06, 0.05), 0.5)
+		k.box(Vector3(2.26, 0.45, 4.7), ap + rot * Vector3(0, 1.5, -0.4), rot)
+		k.style(Color(0.12, 0.14, 0.18), 0.2, 0.5)
+		k.box(Vector3(2.0, 0.75, 0.1), ap + rot * Vector3(0, 1.85, 1.82), rot)
+		for s in [-1.0, 1.0]:
+			k.style(Color(0.85, 0.06, 0.05), 0.5)
+			k.box(Vector3(0.03, 0.7, 0.25), ap + rot * Vector3(s * 1.12, 2.05, -1.6), rot)
+			k.box(Vector3(0.03, 0.25, 0.7), ap + rot * Vector3(s * 1.12, 2.05, -1.6), rot)
+		k.style(Color(0.9, 0.05, 0.05), 0.3, 0.0, 2.2, 0.3)
+		k.box(Vector3(0.5, 0.18, 0.3), ap + rot * Vector3(-0.4, 2.72, 1.2), rot)
+		k.style(Color(0.1, 0.25, 0.9), 0.3, 0.0, 2.2, 0.3)
+		k.box(Vector3(0.5, 0.18, 0.3), ap + rot * Vector3(0.4, 2.72, 1.2), rot)
+		k.style(Color(0.08, 0.08, 0.09), 0.9)
+		for wz in [1.9, -1.7]:
+			for ws in [-1.0, 1.0]:
+				k.cyl(0.45, 0.3, ap + rot * Vector3(ws * 1.05, 0.45, wz), 10, true, false, rot * Basis(Vector3.FORWARD, PI * 0.5))
+	# palms along the left yard wall
+	for q in 3:
+		put("palm_arabic", hp + rot * Vector3(-sz.x * 0.5 + 2.0, 0, sz.z * 0.5 + 2.0 + q * 5.0), yaw + q, 90.0)
 	# pharmacy kiosk on the street side
 	var php := o + rot * Vector3(-hx + 6.0, 0, hz - 4.0)
 	k.style(WHITE, 0.6)
