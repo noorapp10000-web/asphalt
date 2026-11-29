@@ -1,4 +1,6 @@
 extends Node3D
+const Kit := preload("res://scripts/city_kit.gd")
+const HolyKit := preload("res://scripts/holy_kit.gd")
 ## v56 dev: render one generated landmark standalone, 3 angles.
 ## godot --path . tools/v56_kitshot.gd -- --what=mosque --out=/tmp/shots/mosque
 var _col: StaticBody3D
@@ -114,6 +116,16 @@ func _build(what: String, W: float, D: float) -> void:
 	match what:
 		"mosque":
 			L.grand_mosque(Vector3.ZERO, 0.0, W, D)
+		"mamluk":
+			var k := Kit.new()
+			k.frame(Vector3.ZERO, 0.0)
+			HolyKit.mamluk_mosque(k, W, D)
+			k.instance(self, _col, "ShotMamluk", 0.0, false)
+		"church":
+			var k2 := Kit.new()
+			k2.frame(Vector3.ZERO, 0.0)
+			HolyKit.coptic_church(k2, W * 0.8, D * 0.8)
+			k2.instance(self, _col, "ShotChurch", 0.0, false)
 		"fuel":
 			L18.fuel_canopy(Vector3.ZERO)
 			if L18.has_method("price_pylon"): L18.price_pylon(Vector3(14, 0, 8))

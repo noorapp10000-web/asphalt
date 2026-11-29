@@ -22,6 +22,7 @@ extends RefCounted
 const ENABLED := true          # v48 district on / off (link lines in city.gd)
 const RAMADAN := true          # Ramadan lanterns + bunting over the alleys
 const Kit := preload("res://scripts/city_kit.gd")
+const HolyKit := preload("res://scripts/holy_kit.gd")
 const MD := "res://assets/city/v48/models/%s.glb"
 const TX := "res://assets/city/v48/textures/%s.png"
 const G := 0.15
@@ -332,9 +333,12 @@ func church_block(r: Rect2) -> void:
 	var c := r.get_center()
 	var k := Kit.new()
 	var o := Vector3(c.x, G, c.y + 1.0)
-	var sz := size_of("church")
-	put("church", o, PI, 900.0)
-	C._col_box(Vector3(sz.x * 0.6, sz.y * 0.7, sz.z * 0.6), o + Vector3(0, sz.y * 0.35, 0), 0.0)
+	# v57: downloaded Sketchfab model replaced by a procedural Coptic church
+	# (twin bell towers, brick bands, dome + crosses) -- one baked mesh.
+	var kc := Kit.new()
+	kc.frame(o, 0.0)
+	HolyKit.coptic_church(kc, r.size.x * 0.8, r.size.y * 0.78)
+	kc.instance(C, C._col, "V48ChurchBldg", 0.0, true)
 	for s in [-1.0, 1.0]:
 		_cross(k, o + Vector3(s * 9.0, 0, r.size.y * 0.5 - 2.0), 1.0, 3.5)
 	C.v18.light_box(k, Vector3(c.x, G + 4.2, r.end.y - 1.2), Basis(), 8.0, 1.0, WHITE, Color(0.35, 0.15, 0.05), "كنيسة السيدة العذراء", "", 0.2, 0.5)
@@ -342,7 +346,7 @@ func church_block(r: Rect2) -> void:
 	var hz := r.size.y * 0.5 - 1.0
 	_compound(k, Vector3(c.x, 0, c.y), 0.0, hx, hz, 2.0, Color(0.1, 0.1, 0.1), Color(0.85, 0.7, 0.3), 6.0, true)
 	k.instance(C, C._col, "V48Church", 0.0, true)
-	C._bld_rects.append(Rect2(c.x - sz.x * 0.4, c.y - sz.z * 0.4, sz.x * 0.8, sz.z * 0.8))
+	C._bld_rects.append(Rect2(r.position.x + 2.0, r.position.y + 2.0, r.size.x - 4.0, r.size.y - 4.0))
 	C.details.place("كنيسة السيدة العذراء", "St. Mary Church", Vector3(c.x, 0, c.y), "church")
 	stats.landmarks += 1
 	shots.append(["church", Vector3(c.x, 8, r.end.y + 26.0), Vector3(c.x, 8, c.y)])
@@ -1120,13 +1124,13 @@ func _lm_mosque() -> void:
 	var hz: float = f[3]
 	var rot := Basis(Vector3.UP, yaw)
 	var k := Kit.new()
-	var sz := size_of("mosque_grand")
-	var mp := o + rot * Vector3(0, 0, -hz + sz.z * 0.5 + 3.0)
-	put("mosque_grand", mp, yaw, 1200.0)
-	C._col_box(Vector3(sz.x * 0.62, 16.0, sz.z * 0.7), mp + Vector3(0, 8.0, 0), yaw)
-	# sahn (courtyard) in marble, midaa (ablution), shoe rack, fence and gate
-	k.style(Color(0.9, 0.88, 0.84), 0.35)
-	k.box(Vector3(hx * 2.0 - 3.0, 0.04, hz * 2.0 - sz.z - 6.0), o + rot * Vector3(0, 0.02, sz.z * 0.5 + 0.5), rot)
+	# v57: downloaded Sketchfab model replaced by a procedural Mamluk mosque
+	# (ablaq stripes, carved stone dome, tiered minarets) -- one baked mesh.
+	var km := Kit.new()
+	km.frame(o, yaw)
+	HolyKit.mamluk_mosque(km, hx * 2.0 - 6.0, hz * 2.0 - 6.0)
+	km.instance(C, C._col, "V48GrandMosqueBldg", 0.0, true)
+	# midaa (ablution), shoe rack, fence and gate
 	var md := o + rot * Vector3(hx - 9.0, 0, hz - 10.0)
 	k.style(Color(0.85, 0.82, 0.74), 0.7)
 	k.box(Vector3(8.0, 3.2, 5.0), md + Vector3(0, 1.6, 0), rot, true)
@@ -1147,10 +1151,10 @@ func _lm_mosque() -> void:
 	C.v18.light_box(k, o + rot * Vector3(0, 4.0, hz - 0.6), rot, 9.0, 1.2, DGREEN, WHITE, "مسجد السيدة زينب الكبير", "", 0.25, 0.8)
 	k.instance(C, C._col, "V48GrandMosque", 0.0, true)
 	_bump_row(Vector3(o.x, 0, -276.0), Vector3(1, 0, 0), 8.0)
-	C._bld_rects.append(Rect2(mp.x - sz.x * 0.35, mp.z - sz.z * 0.35, sz.x * 0.7, sz.z * 0.7))
+	C._bld_rects.append(Rect2(o.x - hx + 3.0, o.z - hz + 3.0, hx * 2.0 - 6.0, hz * 2.0 - 6.0))
 	C.details.place("مسجد السيدة زينب الكبير", "Grand Mosque", Vector3(o.x, 0, o.z), "mosque")
 	stats.landmarks += 1
-	shots.append(["mosque", o + rot * Vector3(0, 16, hz + 45.0), mp + Vector3(0, 14, 0)])
+	shots.append(["mosque", o + rot * Vector3(0, 16, hz + 45.0), o + Vector3(0, 10, 0)])
 
 func _lm_fire() -> void:
 	var b := _blk("fire")
