@@ -5102,29 +5102,99 @@ func _exit_car() -> void:
 				walker.global_position += xf * (player.cockpit_point + Vector3(0, -0.06, -0.14)) - People.bone_world(wsk, hd)
 		if driver_body and is_instance_valid(driver_body):
 			driver_body.visible = false
-		await _player_door().open_door()
-		var tw := create_tween()
-		tw.tween_property(walker, "global_position", out_p, 0.62).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
-		tw.parallel().tween_property(walker, "rotation:y", atan2(side.x, side.z), 0.5)
-		tw.tween_callback(func():
-			if walker and is_instance_valid(walker):
-				var ap2 := People.anim_player(walker.model)
-				if ap2:
-					ap2.active = true
-				var sk := People.skeleton(walker.model)
-				if sk:
-					sk.reset_bone_poses()
-				People.play_idle(walker.model)
-		).set_delay(0.34)
-		await tw.finished
+		# v58: staged, bone-driven exit — hand to the interior handle, door
+		# swings (hand rides it), one foot steps down, half-stand pause, full
+		# rise. No sliding: every frame is a full-body IK solve.
+		var door = _player_door()
+		var wsk2 := People.skeleton(walker.model)
+		var sx2 := 1.0 if player.cockpit_point.x >= 0.0 else -1.0
+		var dside := "Left" if sx2 > 0.0 else "Right"
+		var out_dir := (xf.basis.x * sx2).normalized()
+		var hips0 := People.bone_world(wsk2, wsk2.find_bone("Hips"))
+		var pedal_l := People.bone_world(wsk2, wsk2.find_bone("LeftFoot"))
+		var pedal_r := People.bone_world(wsk2, wsk2.find_bone("RightFoot"))
+		wsk2.reset_bone_poses()
+		wsk2.force_update_all_bone_transforms()
+		var hips_h: float = People.bone_world(wsk2, wsk2.find_bone("Hips")).y - walker.model.global_position.y
+		People.pose_seated(walker.model, xf.basis.z.normalized(), xf.basis.y.normalized(), -xf.basis.x.normalized())
+		var sill_p: Vector3 = xf * Vector3((player.body_aabb.end.x + 0.06) * sx2, 0.0, player.cockpit_point.z + 0.25)
+		sill_p.y = out_p.y + 0.02
+		_exit_p = {
+			"door_side": dside, "out": out_dir,
+			"pedal_o": pedal_l if dside == "Left" else pedal_r,
+			"pedal_i": pedal_r if dside == "Left" else pedal_l,
+			"plant_o": sill_p,
+			"plant_i": out_p + Vector3(0, 0.02, 0) - out_dir * 0.22 - xf.basis.z.normalized() * 0.12,
+			"handle_p": door.handle_world(), "grip": 0.0, "handle": 0.0,
+			"support": 0.0, "support_p": door.sill_world(),
+			"lean": -0.06, "crouch": 0.0, "twist": 0.0,
+			"foot_out": 0.0, "foot_in": 0.0, "hips": hips0,
+		}
+		_exit_basis = [xf.basis.z.normalized(), xf.basis.y.normalized(), -xf.basis.x.normalized()]
+		var hips_half: Vector3 = hips0 + xf.basis.y.normalized() * 0.34 + out_dir * 0.34 + xf.basis.z.normalized() * 0.10
+		var hips_stand := Vector3(out_p.x, out_p.y + hips_h + 0.02, out_p.z)
+		# A: hand to the interior handle and grip it
+		await _exit_run({"handle": 1.0, "twist": 0.12, "grip": 0.7}, 0.45)
+		# B: the pull — door swings on its hinge, hand rides the handle
+		await _exit_run({"twist": 0.28, "lean": -0.02}, 0.45, func(t: float): door.set_open(t))
+		# C: hand to the door card, outside foot steps down to the ground
+		await _exit_run({"foot_out": 1.0, "crouch": 0.35, "lean": 0.24, "twist": 0.18, "handle": 0.0, "grip": 0.0, "support": 1.0, "hips": hips0 + out_dir * 0.16 + xf.basis.y.normalized() * 0.05}, 0.5)
+		# D: half-stand — weight onto the planted foot, torso out, brief hold
+		await _exit_run({"crouch": 1.0, "lean": 0.55, "foot_in": 0.3, "twist": 0.06, "hips": hips_half, "support": 0.8}, 0.55)
+		await get_tree().create_timer(0.22).timeout
+		# E: full rise, second foot steps out, turn to face out
+		var te := create_tween()
+		te.tween_property(walker, "rotation:y", atan2(side.x, side.z), 0.5)
+		await _exit_run({"crouch": 0.0, "lean": 0.02, "foot_in": 1.0, "support": 0.0, "hips": hips_stand}, 0.55)
+		walker.global_position = Vector3(out_p.x, out_p.y, out_p.z)
+		walker.model.position = Vector3.ZERO
+		if walker and is_instance_valid(walker):
+			var ap2 := People.anim_player(walker.model)
+			if ap2:
+				ap2.active = true
+			var sk := People.skeleton(walker.model)
+			if sk:
+				sk.reset_bone_poses()
+			People.play_idle(walker.model)
 		walker.collision_layer = 8
 		walker.collision_mask = 1 | 2
-		_car_door.close_door()
+		door.close_door()
 	on_foot = true
 	_layout_hud()
 	_cam_snap = true
 	_exiting = false
 	_toast(tr2("On foot — walk with ↑↓, turn with ←→, run with handbrake", "ماشي على رجلك — ↑↓ للمشي، ←→ للف، الفرامل اليد للجري"))
+
+## v58: one staged-exit phase — lerp every listed pose param from its value
+## at phase start to the target over `dur`, re-solving the whole body IK each
+## frame. `extra` runs per frame too (the door swing rides along in phase B).
+var _exit_p := {}
+var _exit_basis := [Vector3.FORWARD, Vector3.UP, Vector3.LEFT]
+
+func _exit_run(targets: Dictionary, dur: float, extra := Callable()) -> void:
+	var from := {}
+	for k in targets:
+		from[k] = _exit_p.get(k, 0.0)
+	var tw := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_method(func(t: float):
+		for k in targets:
+			var a = from[k]
+			var b = targets[k]
+			_exit_p[k] = (a as Vector3).lerp(b as Vector3, t) if a is Vector3 else lerpf(float(a), float(b), t)
+		if extra.is_valid():
+			extra.call(t)
+		_exit_pose_apply(), 0.0, 1.0, dur)
+	await tw.finished
+
+func _exit_pose_apply() -> void:
+	if walker == null or not is_instance_valid(walker):
+		return
+	if _car_door and is_instance_valid(_car_door):
+		if _exit_p.get("handle", 0.0) > 0.001:
+			_exit_p["handle_p"] = _car_door.handle_world()
+		if _exit_p.get("support", 0.0) > 0.001:
+			_exit_p["support_p"] = _car_door.sill_world()
+	People.pose_getout(walker.model, _exit_basis[0], _exit_basis[1], _exit_basis[2], _exit_p)
 
 func _enter_car() -> void:
 	if not on_foot or walker == null or _entering:

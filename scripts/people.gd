@@ -656,6 +656,91 @@ static func pose_seated(n: Node3D, fwd: Vector3, up: Vector3, right: Vector3) ->
 		aim_bone(sk, B.call(side + "Arm"), B.call(side + "ForeArm"), -up + right * s * 0.35 + fwd * 0.5)
 		aim_bone(sk, B.call(side + "ForeArm"), B.call(side + "Hand"), fwd + up * 0.2 - right * s * 0.2)
 
+## v58: staged car exit/entry pose. One solver, driven every frame with a
+## parameter dict `p` (all floats 0..1 unless noted) so main can tween each
+## phase separately and the body never slides in a frozen pose:
+##   hips     Vector3 world target for the pelvis (root follows it)
+##   lean     spine lean rad: negative = reclined in the seat, + = forward
+##   crouch   0 = legs extended standing, 1 = deep half-stand crouch
+##   twist    torso yaw toward the door (rad)
+##   foot_out door-side foot: 0 on the pedal, 1 planted outside on the ground
+##   foot_in  inner foot: 0 on the pedal, 1 planted outside
+##   handle   door-side arm: 0 relaxed at the wheel/lap, 1 on the door handle
+##   door_side "Left"/"Right"  out = unit vector from the car toward the door
+##   pedal_o/pedal_i  world foot positions while seated (pedals)
+##   plant_o/plant_i  world foot targets on the ground outside
+##   handle_p  world position of the interior door handle (rides the door)
+##   grip     finger curl once the hand is on the handle
+static func pose_getout(n: Node3D, fwd: Vector3, up: Vector3, right: Vector3, p: Dictionary) -> void:
+	var sk := skeleton(n)
+	if sk == null:
+		return
+	var ds: String = p.get("door_side", "Left")
+	var ins := "Right" if ds == "Left" else "Left"
+	var out: Vector3 = p.get("out", right * (-1.0 if ds == "Left" else 1.0))
+	sk.reset_bone_poses()
+	sk.force_update_all_bone_transforms()
+	var B := func(nm: String) -> int: return sk.find_bone(nm)
+	# root follows the hips target: measure the rest hip offset, shift the
+	# model so the pelvis lands exactly on p.hips, then solve on top
+	if p.has("hips"):
+		var hb: int = B.call("Hips")
+		if hb >= 0:
+			var off := bone_world(sk, hb) - n.global_position
+			n.global_position = (p["hips"] as Vector3) - off
+	# spine: walk the real chain, lean blended per bone (lower back least)
+	var lean: float = p.get("lean", 0.0)
+	var twist: float = p.get("twist", 0.0)
+	var chain := []
+	var cur: int = B.call("neck")
+	while cur >= 0:
+		chain.push_front(cur)
+		if cur == B.call("Hips"): break
+		cur = sk.get_bone_parent(cur)
+	for k in range(1, chain.size() - 1):
+		var t := float(k) / maxf(chain.size() - 2, 1)
+		var l2 := lean * (0.7 + 0.5 * t)
+		var dir := (up * cos(l2) + fwd * sin(l2)).normalized()
+		if twist != 0.0:
+			dir = dir.rotated(up, twist * t)
+		aim_bone(sk, chain[k], chain[k + 1], dir)
+	var hd_dir := (up * cos(lean * 0.4) + fwd * sin(lean * 0.4)).normalized()
+	if twist != 0.0:
+		hd_dir = hd_dir.rotated(up, twist * 0.6)
+	aim_bone(sk, B.call("neck"), B.call("Head"), hd_dir + out * p.get("handle", 0.0) * 0.25)
+	aim_bone(sk, B.call("Head"), B.call("head_end"), up + fwd * 0.06)
+	# legs: pedal <-> ground blend, crouch shortens the reach
+	var crouch: float = p.get("crouch", 0.0)
+	var fo: float = p.get("foot_out", 0.0)
+	var fi: float = p.get("foot_in", 0.0)
+	var hips_p: Vector3 = p.get("hips", n.global_position)
+	var t_o: Vector3 = (p.get("pedal_o", hips_p) as Vector3).lerp(p.get("plant_o", hips_p) as Vector3, fo)
+	var t_i: Vector3 = (p.get("pedal_i", hips_p) as Vector3).lerp(p.get("plant_i", hips_p) as Vector3, fi)
+	# in a crouch the knees give: pull the targets a little toward the hips
+	t_o = t_o.lerp(hips_p, crouch * 0.18 * fo)
+	t_i = t_i.lerp(hips_p, crouch * 0.18 * fi)
+	var toe_o := (fwd - up * 0.35).lerp(fwd, fo).normalized()
+	var toe_i := (fwd - up * 0.35).lerp(fwd, fi).normalized()
+	reach_leg(sk, ds, t_o, fwd * 0.8 + out * 0.6 + up * 0.2, toe_o)
+	reach_leg(sk, ins, t_i, fwd * 0.9 - out * 0.2 + up * 0.2, toe_i)
+	# door-side arm: lap/wheel <-> interior handle (handle rides the open door)
+	var hnd: float = p.get("handle", 0.0)
+	var sup: float = p.get("support", 0.0)
+	var lap := hips_p + fwd * 0.22 + up * -0.05 + out * 0.12
+	if hnd > 0.001 and p.has("handle_p"):
+		reach(sk, ds, lap.lerp(p["handle_p"] as Vector3, hnd), -up * 0.4 + out * 0.7)
+	elif sup > 0.001 and p.has("support_p"):
+		# pushing off the door sill / seat edge while rising
+		reach(sk, ds, lap.lerp(p["support_p"] as Vector3, sup), -up * 0.6 + fwd * 0.2 + out * 0.3)
+	else:
+		aim_bone(sk, B.call(ds + "Arm"), B.call(ds + "ForeArm"), -up + out * 0.3 + fwd * 0.35)
+		aim_bone(sk, B.call(ds + "ForeArm"), B.call(ds + "Hand"), fwd * 0.6 - up * 0.5)
+	# inner arm relaxed on the lap/wheel side
+	aim_bone(sk, B.call(ins + "Arm"), B.call(ins + "ForeArm"), -up - out * 0.25 + fwd * 0.45)
+	aim_bone(sk, B.call(ins + "ForeArm"), B.call(ins + "Hand"), fwd * 0.7 - up * 0.35)
+	if p.get("grip", 0.0) > 0.001:
+		set_grip(n, p["grip"], p["grip"] * 0.8)
+
 ## v41: astride a motorcycle. Spine leans forward by `lean` (rad) from the
 ## hips (scooter upright, naked bike a little, sport bike tucked), neck and
 ## head lift so the eyes stay on the road. Legs / arms are placed after with

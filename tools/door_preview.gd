@@ -68,6 +68,64 @@ func _ready() -> void:
 		body.rotation.y = atan2(side.x, side.z)
 		People.play_idle(body)
 		door.set_open(0.0)
+	elif stage in ["reach", "swing", "footdown", "half", "rise"]:
+		# v58 staged exit solver: same seat solve, then pose_getout per stage
+		body.rotation.y = 0.0
+		var ap := People.anim_player(body)
+		if ap:
+			ap.stop()
+			ap.active = false
+		People.pose_seated(body, Vector3(0, 0, 1), Vector3.UP, Vector3(-1, 0, 0))
+		var sk := People.skeleton(body)
+		if sk:
+			var hd := sk.find_bone("Head")
+			if hd >= 0:
+				body.global_position += (cp + Vector3(0, -0.06, -0.14)) - People.bone_world(sk, hd)
+		# measure: seated hips / pedal feet / rest hip height
+		var hips0 := People.bone_world(sk, sk.find_bone("Hips"))
+		var pedal_l := People.bone_world(sk, sk.find_bone("LeftFoot"))
+		var pedal_r := People.bone_world(sk, sk.find_bone("RightFoot"))
+		sk.reset_bone_poses()
+		sk.force_update_all_bone_transforms()
+		var hips_h := People.bone_world(sk, sk.find_bone("Hips")).y - body.global_position.y
+		var dside := "Left" if sx > 0.0 else "Right"
+		var out_dir := Vector3(sx, 0, 0)
+		# first step lands just outside the sill (not at the walking destination)
+		var plant_o := Vector3((bb.end.x + 0.06) * sx, 0.02, cp.z + 0.25)
+		var plant_i := Vector3(out_p.x - sx * 0.22, 0.02, out_p.z - 0.12)
+		var p := {
+			"door_side": dside, "out": out_dir,
+			"pedal_o": pedal_l if dside == "Left" else pedal_r,
+			"pedal_i": pedal_r if dside == "Left" else pedal_l,
+			"plant_o": plant_o, "plant_i": plant_i,
+			"handle_p": door.handle_world(), "grip": 0.0, "handle": 0.0,
+			"lean": -0.06, "crouch": 0.0, "twist": 0.0,
+			"foot_out": 0.0, "foot_in": 0.0, "hips": hips0,
+		}
+		match stage:
+			"reach":
+				door.set_open(0.0)
+				p.handle = 1.0; p.grip = 0.7; p.twist = 0.12
+				p.handle_p = door.handle_world()
+			"swing":
+				door.set_open(0.55)
+				p.handle = 1.0; p.grip = 0.7; p.twist = 0.28; p.lean = -0.02
+				p.handle_p = door.handle_world()
+			"footdown":
+				door.set_open(1.0)
+				p.foot_out = 1.0; p.crouch = 0.35; p.lean = 0.24; p.twist = 0.18
+				p.hips = hips0 + out_dir * 0.16 + Vector3.UP * 0.05
+				p.support = 1.0; p.support_p = door.sill_world()
+			"half":
+				door.set_open(1.0)
+				p.foot_out = 1.0; p.foot_in = 0.3; p.crouch = 1.0; p.lean = 0.55; p.twist = 0.06
+				p.hips = hips0 + Vector3.UP * 0.34 + out_dir * 0.34 + Vector3(0, 0, 0.10)
+				p.support = 0.8; p.support_p = door.sill_world()
+			"rise":
+				door.set_open(1.0)
+				p.foot_out = 1.0; p.foot_in = 1.0; p.crouch = 0.0; p.lean = 0.02
+				p.hips = Vector3(out_p.x, hips_h, out_p.z)   # preview ground is y=0
+		People.pose_getout(body, Vector3(0, 0, 1), Vector3.UP, Vector3(-1, 0, 0), p)
 	else:
 		# seat solve identical to main.gd _exit_car
 		body.rotation.y = 0.0

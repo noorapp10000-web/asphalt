@@ -21,6 +21,9 @@ var _open_yaw := 0.0
 var _open_pitch := 0.0     # scissor doors rotate up around the x axis
 var _scissor := false
 var _pivot: Node3D         # real baked door pivot (null = overlay patch)
+var _handle_local := Vector3.ZERO   # interior handle in pivot space (v58)
+var _sill_local := Vector3.ZERO     # door-card top, pivot space (v58)
+var _has_handle := false
 
 static var _fit_cache := {}
 
@@ -156,6 +159,26 @@ static func attach(car: Node3D) -> Node3D:
 			d2._open_pitch = 0.98
 		else:
 			d2._open_yaw = -sx * front_sign * OPEN_ANGLE
+		# v58: interior handle rides the door -- rear edge, just under the sill,
+		# on the cabin face; measured from the door's own local box
+		var db := AABB()
+		var first := true
+		for mi in best.find_children("*", "MeshInstance3D", true, false):
+			var m: MeshInstance3D = mi
+			if m.mesh == null:
+				continue
+			for si in m.mesh.get_surface_count():
+				var vs: PackedVector3Array = m.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]
+				var xf := best.global_transform.affine_inverse() * m.global_transform
+				for v in vs:
+					var lv: Vector3 = xf * v
+					db = AABB(lv, Vector3.ZERO) if first else db.expand(lv)
+					first = false
+		if not first:
+			# pivot space: hinge front = z 0, door extends to -z (rear)
+			d2._handle_local = Vector3(db.get_center().x - sx * db.size.x * 0.35, db.position.y + db.size.y * 0.62, db.position.z + db.size.z * 0.25)
+			d2._sill_local = Vector3(db.get_center().x - sx * db.size.x * 0.15, db.position.y + db.size.y * 0.68, db.position.z + db.size.z * 0.5)
+			d2._has_handle = true
 		car.add_child(d2)
 		return d2
 	var ext := -front_sign   # the panel extends from the hinge toward the rear
@@ -198,6 +221,18 @@ static func attach(car: Node3D) -> Node3D:
 		(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	car.add_child(d)
 	return d
+
+## v58: world position of the interior handle (moves with the door swing).
+func handle_world() -> Vector3:
+	if _has_handle and _pivot != null:
+		return _pivot.global_transform * _handle_local
+	return global_position
+
+## v58: top of the door card midway back — where a hand pushes off.
+func sill_world() -> Vector3:
+	if _has_handle and _pivot != null:
+		return _pivot.global_transform * _sill_local
+	return global_position
 
 func set_open(f: float) -> void:
 	var n: Node3D = _pivot if _pivot != null else self
