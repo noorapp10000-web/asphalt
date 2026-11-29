@@ -1235,7 +1235,7 @@ func _lm_club() -> void:
 		k.box(Vector3(3.0, 0.1, 0.1), pc + rot * Vector3(0, 2.0, s * (pd * 0.5 - 0.5)), rot)
 		k.box(Vector3(0.1, 2.0, 0.1), pc + rot * Vector3(-1.5, 1.0, s * (pd * 0.5 - 0.5)), rot)
 		k.box(Vector3(0.1, 2.0, 0.1), pc + rot * Vector3(1.5, 1.0, s * (pd * 0.5 - 0.5)), rot)
-	k.style(Color(0.15, 0.15, 0.15), 0.6, 0.6)
+	k.style(Color(0.1, 0.35, 0.2), 0.6, 0.4)  # v65: club-green mesh fence, was near-black
 	for e in [[Vector3(pw, 4.0, 0.04), Vector3(0, 2.0, pd * 0.5)], [Vector3(pw, 4.0, 0.04), Vector3(0, 2.0, -pd * 0.5)], [Vector3(0.04, 4.0, pd), Vector3(pw * 0.5, 2.0, 0)], [Vector3(0.04, 4.0, pd), Vector3(-pw * 0.5, 2.0, 0)]]:
 		k.box(e[0], pc + rot * (e[1] as Vector3), rot, true)
 	for cx in [-1.0, 1.0]:
@@ -1261,6 +1261,38 @@ func _lm_club() -> void:
 	C.v18.light_box(k, cp + rot * Vector3(0, 3.0, -0.9), rot, 4.0, 0.6, Color(0.1, 0.4, 0.2), WHITE, "كافيتريا", "", 0.08, 0.6)
 	for q in 4:
 		put("plastic_chairs", cp + rot * Vector3(-4.0 + (q % 2) * 7.0, 0, 2.0 + (q / 2) * 3.0), yaw + q, 70.0)
+	# v65: cafeteria terrace canopy over the chairs
+	k.style(Color(0.9, 0.88, 0.8), 0.7)
+	k.box(Vector3(12.0, 0.25, 4.0), cp + rot * Vector3(0, 3.4, 3.0), rot, true)
+	for s in [-1.0, 1.0]:
+		for zz in [1.4, 4.4]:
+			k.style(Color(0.6, 0.6, 0.62), 0.5, 0.6)
+			k.cyl(0.12, 3.3, cp + rot * Vector3(s * 5.4, 1.65, zz), 8, true, true)
+	# v65: paver yard slab (was one dark asphalt lot)
+	k.style(Color(0.78, 0.74, 0.66), 0.9)
+	k.box(Vector3(hx * 2.0 - 2.0, 0.03, hz * 2.0 - 2.0), o + rot * Vector3(0, 0.018, 0), rot)
+	# v65: real entrance gate (Desouk SC reference: pillars + sign band + metal gate) + Egypt flag trio
+	var gp := o + rot * Vector3(0, 0, hz - 0.9)
+	k.style(WHITE, 0.5)
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(1.0, 5.6, 1.0), gp + rot * Vector3(s * 5.2, 2.8, 0), rot, true)
+	k.box(Vector3(11.4, 1.0, 1.2), gp + rot * Vector3(0, 5.9, 0), rot, true)
+	k.style(Color(0.1, 0.35, 0.2), 0.6, 0.4)
+	for q in 11:
+		var gx: float = -4.5 + q * 0.9
+		k.box(Vector3(0.08, 3.6, 0.08), gp + rot * Vector3(gx, 1.8, 0), rot)
+	k.box(Vector3(9.2, 0.12, 0.1), gp + rot * Vector3(0, 3.4, 0), rot)
+	for q in 3:
+		var fx: float = -8.0 + q * 8.0
+		var fp2 := gp + rot * Vector3(fx, 0, -2.5)
+		k.style(Color(0.75, 0.75, 0.78), 0.4, 0.7)
+		k.cyl(0.07, 9.0, fp2 + rot * Vector3(0, 4.5, 0), 8, true, true)
+		k.style(Color(0.8, 0.05, 0.1), 0.6)
+		k.box(Vector3(1.3, 0.28, 0.04), fp2 + rot * Vector3(0.7, 8.6, 0), rot)
+		k.style(WHITE, 0.6)
+		k.box(Vector3(1.3, 0.28, 0.04), fp2 + rot * Vector3(0.7, 8.32, 0), rot)
+		k.style(Color(0.15, 0.15, 0.15), 0.6)
+		k.box(Vector3(1.3, 0.28, 0.04), fp2 + rot * Vector3(0.7, 8.04, 0), rot)
 	_compound(k, o - Vector3(0, float(b[2]), 0), yaw, hx - 0.6, hz - 0.6, 2.4, Color(0.2, 0.45, 0.25), WHITE, 8.0)
 	C.v18.light_box(k, o + rot * Vector3(0, 4.6, hz - 0.6), rot, 8.0, 1.2, Color(0.1, 0.4, 0.2), WHITE, "نادي الشمس الرياضي", "", 0.25, 0.8)
 	k.instance(C, C._col, "V48Club", 0.0, true)
