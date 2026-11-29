@@ -4942,18 +4942,32 @@ func _pose_driver(car: Car, body: Node3D, grips: Array) -> void:
 		body.global_position += want - People.bone_world(sk, head)
 	# v29: slide the "seat" so the wheel is at a natural reach (elbows bent
 	# ~120 deg) for this body on this car — every rig and every car.
+	# v60: measure against the grips' NEUTRAL (un-steered) positions. The
+	# grips ride the spinning wheel, so live positions change with every
+	# steer input and slid the whole torso fore/aft on the seat; only the
+	# arms may follow the wheel, the torso stays seated.
 	if grips.size() == 2:
 		var la := sk.find_bone("LeftArm")
 		var lf := sk.find_bone("LeftForeArm")
 		var lh := sk.find_bone("LeftHand")
 		if la >= 0 and lf >= 0 and lh >= 0:
+			var neutral := []
+			var sp := car.steering_pivot
+			if sp and sp.get_parent() is Node3D:
+				var pgt: Transform3D = (sp.get_parent() as Node3D).global_transform
+				var ngt := pgt * Transform3D(car.steer_rest, sp.position)
+				for k in 2:
+					neutral.append(ngt * (grips[k] as Node3D).position)
+			else:
+				for k in 2:
+					neutral.append((grips[k] as Node3D).global_position)
 			var arm := People.bone_world(sk, la).distance_to(People.bone_world(sk, lf)) + People.bone_world(sk, lf).distance_to(People.bone_world(sk, lh))
 			var want_d := arm * 0.78
 			for it in 3:
 				var tot := 0.0
 				for k in 2:
 					var shp := People.bone_world(sk, sk.find_bone("LeftArm" if k == 0 else "RightArm"))
-					tot += (grips[k].global_position - shp).length()
+					tot += ((neutral[k] as Vector3) - shp).length()
 				var cur := tot * 0.5
 				var shift := clampf(cur - want_d, -0.3, 0.3)
 				body.global_position += fwd * shift
