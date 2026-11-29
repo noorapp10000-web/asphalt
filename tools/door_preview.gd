@@ -33,12 +33,18 @@ func _ready() -> void:
 	sky.sky_material = psm
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.6
-	e.tonemap_mode = Environment.TONE_MAPPER_ACES
+	e.ambient_light_energy = 1.0
+	e.ambient_light_sky_contribution = 1.0
+	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.tonemap_white = 6.0
 	env.environment = e
 	add_child(env)
+	# match the game's midday sun (scripts/main.gd _update_daylight at t=12)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48, -30, 0)
+	sun.rotation = Vector3(-PI * 0.45 - 0.08, PI + 0.6, 0)
+	sun.light_energy = 1.35
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 30.0
 	add_child(sun)
 	# car
 	var car: VehicleBody3D = (load("res://scripts/car.gd") as GDScript).new()
@@ -219,11 +225,13 @@ func _ready() -> void:
 		get_viewport().get_texture().get_image().save_png("%s_%s_%d.png" % [out, stage, i])
 		if i == pixview:
 			var hits := []
-			var target := Vector2(782, 410)
+			var targets := [Vector2(782, 410)]
 			for a in OS.get_cmdline_user_args():
 				if a.begins_with("--pix="):
 					var pp: PackedStringArray = a.trim_prefix("--pix=").split(",")
-					target = Vector2(float(pp[0]), float(pp[1]))
+					if targets.size() == 1 and targets[0] == Vector2(782, 410):
+						targets.clear()
+					targets.append(Vector2(float(pp[0]), float(pp[1])))
 			for mi in car.find_children("*", "MeshInstance3D", true, false):
 				if not mi.visible: continue
 				var mm: Mesh = mi.mesh
@@ -239,15 +247,22 @@ func _ready() -> void:
 						var c: Vector3 = xff * ((V[idxs[t]] + V[idxs[t+1]] + V[idxs[t+2]]) / 3.0)
 						if cam.is_position_behind(c): continue
 						var sp := cam.unproject_position(c)
-						if sp.distance_to(target) < 26.0:
-							var dep: float = (c - cam.global_position).dot(fwd)
-							hits.append([dep, car.get_path_to(mi), ss, t / 3, c, mm.surface_get_material(ss)])
-			if not hits.is_empty():
-				hits.sort_custom(func(a2, b2): return a2[0] < b2[0])
-				var d0: float = hits[0][0]
-				for h2 in hits:
-					if h2[0] > d0 + 0.06: break
-					print("PIX ", h2[1], " s", h2[2], " t", h2[3], " @", h2[4], " d=", snappedf(h2[0], 0.001), " mat=", (h2[5].albedo_color if h2[5] is StandardMaterial3D else h2[5]))
+						for tg in targets:
+							if sp.distance_to(tg) < 40.0:
+								var dep: float = (c - cam.global_position).dot(fwd)
+								hits.append([dep, car.get_path_to(mi), ss, t / 3, c, mm.surface_get_material(ss), tg])
+			for tg in targets:
+				var th := []
+				for h3 in hits:
+					if h3[6] == tg: th.append(h3)
+				if th.is_empty(): continue
+				th.sort_custom(func(a2, b2): return a2[0] < b2[0])
+				var d0: float = th[0][0]
+				var n2 := 0
+				for h2 in th:
+					if h2[0] > d0 + 0.06 or n2 >= 4: break
+					n2 += 1
+					print("PIX ", tg, " -> ", h2[1], " s", h2[2], " t", h2[3], " @", h2[4], " d=", snappedf(h2[0], 0.001), " mat=", (h2[5].albedo_color if h2[5] is StandardMaterial3D else h2[5]))
 		i += 1
 	print("SHOTS DONE ", out, " ", stage)
 	get_tree().quit()

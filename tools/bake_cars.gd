@@ -559,6 +559,11 @@ func _emit_region_tri_exact(ext: Dictionary, din: PackedInt32Array, keep: Packed
 		if _in_ko(c, ko) or _in_kbs(c, kbs):
 			keep.append(i0); keep.append(i1); keep.append(i2)
 		else:
+			# inner_clip: drop torn interior junk inboard of the door card
+			# plane (it would otherwise swing out with the door and hang
+			# over the wheel arch as black sheets).
+			if c.x * float(ko.get("sx", 1.0)) < float(ko.get("inner_clip", -1.0e9)):
+				return
 			din.append(i0); din.append(i1); din.append(i2)
 		return
 	# fast reject: all three corners beyond any single plane => fully out
@@ -587,7 +592,7 @@ func _emit_region_tri_exact(ext: Dictionary, din: PackedInt32Array, keep: Packed
 			var cc := (HP[tmp[t]] + HP[tmp[t + 1]] + HP[tmp[t + 2]]) / 3.0
 			if _in_ko(cc, ko) or _in_kbs(cc, kbs):
 				keep.append(tmp[t]); keep.append(tmp[t + 1]); keep.append(tmp[t + 2])
-			else:
+			elif cc.x * float(ko.get("sx", 1.0)) >= float(ko.get("inner_clip", -1.0e9)):
 				din.append(tmp[t]); din.append(tmp[t + 1]); din.append(tmp[t + 2])
 
 
@@ -634,9 +639,10 @@ func _emit_ribbon_quad(ext: Dictionary, keep: PackedInt32Array, a: int, b: int, 
 ## the open doorway shows a stamped-metal jamb instead of a black slit. The
 ## door's own double-sided inner skin covers the door's edge, so only the
 ## keep side gets the ribbon; it reaches inward (-x*side) from the seam.
-func _shut_ribbon(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32Array, xf: Transform3D, sx: float, depth: float = 0.035, rskip: Dictionary = {}) -> void:
+func _shut_ribbon(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32Array, xf: Transform3D, sx: float, depth: float = 0.035, rskip: Dictionary = {}) -> PackedInt32Array:
+	var dark := PackedInt32Array()
 	if din.is_empty() or keep.is_empty():
-		return
+		return dark
 	var dset := {}
 	for t in range(0, din.size() - 2, 3):
 		for e2 in [[din[t], din[t + 1]], [din[t + 1], din[t + 2]], [din[t + 2], din[t]]]:
@@ -660,7 +666,7 @@ func _shut_ribbon(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32Array
 		(adj[a] as Array).append(b)
 		(adj[b] as Array).append(a)
 	if adj.is_empty():
-		return
+		return dark
 	var quads_before := keep.size()
 	var off_h := Vector3(-sx * depth, 0.0, 0.0)
 	var off_l: Vector3 = xf.basis.inverse() * off_h
@@ -687,11 +693,16 @@ func _shut_ribbon(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32Array
 				if bool(rskip.get("vert_only", false)) and absf(rdir.y) < 0.35:
 					rvert_ok = false
 				if rvert_ok and rm.z >= float(rskip.get("z0", 1.0e9)) and rm.z <= float(rskip.get("z1", -1.0e9)) and rm.y <= float(rskip.get("y1", -1.0e9)):
+					# wheel-arch window: emit the shut-face in a separate dark
+					# material so the gap closes as wheel-well shadow, not a
+					# hanging painted strip or an open black wound.
+					_emit_ribbon_quad(ext, dark, cur, nx, off_l, nrm_l, off_h, nrm_h)
 					cur = nx
 					continue
 			_emit_ribbon_quad(ext, keep, cur, nx, off_l, nrm_l, off_h, nrm_h)
 			cur = nx
-	print("  v62 ribbon: ", (keep.size() - quads_before) / 3, " tris")
+	print("  v62 ribbon: ", (keep.size() - quads_before) / 3, " tris +", dark.size() / 3, " dark")
+	return dark
 
 
 ## v60: midpoint helper for the boundary subdivision below. Appends the
@@ -823,7 +834,7 @@ func _split_by_region(mis: Array, space: Node3D, box: AABB, ko: Dictionary, labe
 			var keep := PackedInt32Array()
 			for t in range(0, idxs.size() - 2, 3):
 				_emit_region_tri_exact(ext, din, keep, idxs[t], idxs[t + 1], idxs[t + 2], box, ko, kbs, vbs)
-			_shut_ribbon(ext, din, keep, xf, float(ko.get("sx", 1.0)), 0.035, rskip)
+			var darkidx: PackedInt32Array = _shut_ribbon(ext, din, keep, xf, float(ko.get("sx", 1.0)), 0.035, rskip)
 			var arrx := []
 			arrx.resize(Mesh.ARRAY_MAX)
 			arrx[Mesh.ARRAY_VERTEX] = ext.v
@@ -839,6 +850,15 @@ func _split_by_region(mis: Array, space: Node3D, box: AABB, ko: Dictionary, labe
 			if not keep.is_empty():
 				keep_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _rebuild_surface(arrx, keep))
 				keep_mats.append(_ds_mat(mi.get_active_material(s), ds_cache))
+			if not darkidx.is_empty():
+				keep_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _rebuild_surface(arrx, darkidx))
+				if not ds_cache.has("#dark"):
+					var dkm := StandardMaterial3D.new()
+					dkm.albedo_color = Color(0.035, 0.035, 0.04)
+					dkm.roughness = 0.95
+					ds_cache["#dark"] = dkm
+					mi.set_meta("ds_cache", ds_cache)
+				keep_mats.append(ds_cache["#dark"])
 		if door_mesh.get_surface_count() == 0:
 			continue
 		for s2 in door_mesh.get_surface_count():
@@ -1190,14 +1210,48 @@ func bake_car(id: String) -> void:
 		var pv := _pivot(out, ck, Vector3(hx, db.get_center().y, db.end.z), dtmp)
 		if bool(cfg.get("scissor", false)):
 			pv.set_meta("scissor", true)
+		# v62c: clean procedural door card — the hiace scan's door interior is
+		# jagged raw geometry; a flat card + armrest + pull rides the hinge and
+		# occludes it, so the open door reads finished from every angle.
+		var rc2: Dictionary = (cfg.get("door_cut", {}) as Dictionary).get(ck, {})
+		if rc2.has("door_card"):
+			var dc: Dictionary = rc2.door_card
+			var ds2: float = signf(hx) if hx != 0.0 else 1.0
+			var cmat := StandardMaterial3D.new()
+			cmat.albedo_color = Color(0.13, 0.13, 0.14)
+			cmat.roughness = 0.88
+			var amat := StandardMaterial3D.new()
+			amat.albedo_color = Color(0.21, 0.21, 0.22)
+			amat.roughness = 0.8
+			var cx: float = float(dc.x) * ds2
+			var cy0 := float(dc.y0); var cy1 := float(dc.y1)
+			var cz0 := float(dc.z0); var cz1 := float(dc.z1)
+			var boxes := [
+				["Card", Vector3(cx, (cy0 + cy1) * 0.5, (cz0 + cz1) * 0.5), Vector3(0.02, cy1 - cy0, cz1 - cz0), cmat],
+				["CardTop", Vector3(cx - ds2 * 0.005, cy1 + 0.01, (cz0 + cz1) * 0.5), Vector3(0.035, 0.045, cz1 - cz0), amat],
+				["Armrest", Vector3(cx - ds2 * 0.045, cy0 + (cy1 - cy0) * 0.42, (cz0 + cz1) * 0.5 - 0.05), Vector3(0.07, 0.08, (cz1 - cz0) * 0.42), amat],
+				["Pull", Vector3(cx - ds2 * 0.05, cy0 + (cy1 - cy0) * 0.55, cz0 + (cz1 - cz0) * 0.22), Vector3(0.04, 0.13, 0.045), cmat],
+			]
+			for bdef in boxes:
+				var bi := MeshInstance3D.new()
+				bi.name = "DC_" + String(bdef[0])
+				var bxm := BoxMesh.new()
+				bxm.size = bdef[2]
+				bi.mesh = bxm
+				bi.position = (bdef[1] as Vector3) - pv.position
+				bi.material_override = bdef[3]
+				pv.add_child(bi)
+				_own(out, bi)
 	print("PH doorpivot ms=", Time.get_ticks_msec() - t0)
 	# v62b: solid cab floor pan — scanned vans ship sparse mat sheets with
 	# gaps that read as voids through the doorway; a low dark pan under the
 	# cab footprint makes the floor read as one finished surface.
-	if cfg.has("floor_pan"):
-		var fp: Dictionary = cfg.floor_pan
+	for fpk in ["floor_pan", "floor_pan2"]:
+		if not cfg.has(fpk):
+			continue
+		var fp: Dictionary = cfg[fpk]
 		var pan := MeshInstance3D.new()
-		pan.name = "FloorPan"
+		pan.name = "FloorPan" if fpk == "floor_pan" else "FloorPan2"
 		var bm := BoxMesh.new()
 		bm.size = Vector3(float(fp.x1) - float(fp.x0), 0.02, float(fp.z1) - float(fp.z0))
 		pan.mesh = bm
