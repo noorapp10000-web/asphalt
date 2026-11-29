@@ -616,6 +616,8 @@ func _business(hx: float, hz: float) -> void:
 func _fire(hx: float, hz: float) -> void:
 	map_rect(-hx, -hz, hx, hz, Color(0.8, 0.55, 0.5))
 	compound(hx - 0.5, hz - 0.5, 0.0, 22.0, M.red)
+	# v65: asphalt apron over the bright civic slab
+	b(M.asphalt, hx * 2.0 - 2.0, 0.02, hz * 2.0 - 2.0, 0, G + 0.025, 0, 0.0, false)
 	# v18: full civil-defence complex as one kit landmark (landmarks_v18.gd)
 	C.v18.fire_station(P(0, 0, 0), _yaw, hx, hz)
 	bld_rect(-17.2, -10.2, 17.2, 6.2)

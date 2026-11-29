@@ -1165,14 +1165,31 @@ func _lm_fire() -> void:
 	var hz: float = f[3]
 	var rot := Basis(Vector3.UP, yaw)
 	var k := Kit.new()
-	var sz := size_of("fire_station")
-	var fp := o + rot * Vector3(0, 0, hz - sz.z * 0.5 - 10.0)
-	put_solid("fire_station", fp, yaw, 900.0, Color(1, 0.85, 0.85))
+	# v65: dark Sketchfab shed retired -> the full code-built civil-defence
+	# station (same as FireStationV18: white + red stripes, 3 bay doors).
+	var fp := o + rot * Vector3(0, 0, hz - 18.0)
+	C.v18.fire_station(fp, yaw, hx, hz)
 	k.style(Color(0.4, 0.4, 0.42), 0.9)
-	k.box(Vector3(sz.x, 0.03, 10.0), o + rot * Vector3(0, 0.015, hz - 5.0), rot)
+	k.box(Vector3(36.0, 0.03, 10.0), o + rot * Vector3(0, 0.015, hz - 5.0), rot)
 	k.style(Color(0.95, 0.9, 0.2), 0.6)
 	for q in 4:
-		k.box(Vector3(0.15, 0.02, 9.0), o + rot * Vector3(-sz.x * 0.375 + q * sz.x * 0.25, 0.04, hz - 5.0), rot)
+		k.box(Vector3(0.15, 0.02, 9.0), o + rot * Vector3(-13.5 + q * 9.0, 0.04, hz - 5.0), rot)
+	# three red pump trucks on the apron (cab, white stripe, roof ladder)
+	for q in 3:
+		var tp2 := o + rot * Vector3(-12.0 + q * 8.0, 0, hz - 5.0)
+		k.style(Color(0.72, 0.08, 0.05), 0.5)
+		k.box(Vector3(2.5, 1.8, 2.2), tp2 + rot * Vector3(0, 1.5, 2.6), rot, true)
+		k.box(Vector3(2.5, 2.0, 5.0), tp2 + rot * Vector3(0, 1.7, -1.2), rot, true)
+		k.style(Color(0.92, 0.92, 0.94), 0.4)
+		k.box(Vector3(2.54, 0.45, 7.4), tp2 + rot * Vector3(0, 1.35, 0), rot)
+		k.style(Color(0.12, 0.14, 0.18), 0.2, 0.5)
+		k.box(Vector3(2.3, 0.7, 0.1), tp2 + rot * Vector3(0, 1.8, 3.72), rot)
+		k.style(Color(0.8, 0.8, 0.82), 0.4, 0.7)
+		k.box(Vector3(1.0, 0.16, 5.6), tp2 + rot * Vector3(0, 2.85, -0.8), rot)
+		k.style(Color(0.08, 0.08, 0.09), 0.9)
+		for wz in [2.4, -0.4, -2.6]:
+			for ws in [-1.0, 1.0]:
+				k.cyl(0.55, 0.3, tp2 + rot * Vector3(ws * 1.15, 0.55, wz), 10, true, false, rot * Basis(Vector3.FORWARD, PI * 0.5))
 	# training tower with hoses
 	var tp := o + rot * Vector3(-hx + 6.0, 0, -hz + 6.0)
 	k.style(Color(0.75, 0.15, 0.1), 0.8)
@@ -1183,7 +1200,7 @@ func _lm_fire() -> void:
 	k.style(Color(0.85, 0.82, 0.75), 0.6)
 	for q in 3:
 		k.cyl(0.08, 14.0 - q * 3.0, tp + rot * Vector3(-1.4 + q * 1.4, (14.0 - q * 3.0) * 0.5, -2.1), 6)
-	C.v18.light_box(k, fp + rot * Vector3(0, sz.y + 1.0, sz.z * 0.5), rot, 12.0, 1.4, RED, WHITE, "الحماية المدنية", "مطافي السيدة زينب  ١٨٠", 0.3, 0.9)
+	C.v18.light_box(k, fp + rot * Vector3(0, 10.2, 9.0), rot, 12.0, 1.4, RED, WHITE, "الحماية المدنية", "مطافي السيدة زينب  ١٨٠", 0.3, 0.9)
 	_compound(k, o - Vector3(0, float(b[2]), 0), yaw, hx - 0.6, hz - 0.6, 2.2, Color(0.85, 0.3, 0.2), WHITE, 22.0)
 	k.instance(C, C._col, "V48FireStation", 0.0, true)
 	C.details.place("الحماية المدنية", "Civil Defence Fire Station", Vector3(o.x, 0, o.z), "fire")

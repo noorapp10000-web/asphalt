@@ -104,12 +104,16 @@ func fire_station(o: Vector3, yaw: float, hx: float, hz: float) -> void:
 	# ---- shell: brick body, concrete plinth / floor band / coping
 	k.style(CONC_D, 0.9)
 	k.box(Vector3(34.4, 0.5, 16.4), Vector3(0, G + 0.25, -2))
-	k.style(BRICK, 0.9)
+	k.style(Color(0.93, 0.92, 0.89), 0.85)
 	k.box(Vector3(34, 7.9, 16), Vector3(0, G + 0.5 + 3.95, -2))
+	# v65: bold red wrap stripes (Seif's reference: red/white striped station)
+	k.style(Color(0.72, 0.08, 0.05), 0.6)
+	k.box(Vector3(34.15, 1.3, 15.9), Vector3(0, G + 2.2, -2.05))
+	k.box(Vector3(34.15, 1.3, 15.9), Vector3(0, G + 6.4, -2.05))
 	k.style(CONC, 0.85)
 	k.box(Vector3(34.3, 0.5, 16.3), Vector3(0, G + 5.05, -2))            # floor band
 	k.box(Vector3(34.5, 0.3, 16.5), Vector3(0, top + 0.65, -2))          # coping
-	k.style(BRICK_D, 0.9)
+	k.style(Color(0.72, 0.08, 0.05), 0.7)
 	k.box(Vector3(34.1, 0.5, 16.1), Vector3(0, top + 0.25, -2))          # parapet
 	k.style(CONC_D, 0.95)
 	k.box(Vector3(33.4, 0.05, 15.4), Vector3(0, top + 0.03, -2))         # roof membrane
