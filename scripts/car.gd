@@ -1184,19 +1184,19 @@ func _build_fx(sz: Vector3, cfg: Dictionary) -> void:
 	xm.size = Vector2(0.8, 0.8)
 	var xmat: StandardMaterial3D = smat.duplicate()
 	xmat.albedo_texture = _puff_texture()
-	xmat.albedo_color = Color(0.12, 0.11, 0.1, 0.45) if diesel else Color(0.62, 0.62, 0.64, 0.10)
+	xmat.albedo_color = Color(0.12, 0.11, 0.1, 0.26) if diesel else Color(0.62, 0.62, 0.64, 0.09)
 	xm.material = xmat
 	exhaust_smoke.mesh = xm
-	exhaust_smoke.amount = 34 if diesel else 20
-	exhaust_smoke.lifetime = 1.1 if diesel else 0.7
+	exhaust_smoke.amount = 26 if diesel else 16
+	exhaust_smoke.lifetime = 0.8 if diesel else 0.6
 	exhaust_smoke.local_coords = false
-	exhaust_smoke.direction = Vector3(0, 0.22, -1.0)   # blast out the back, rise slowly
+	exhaust_smoke.direction = Vector3(0, 0.45, -1.0)   # out the back, drifting up
 	exhaust_smoke.spread = 12
-	exhaust_smoke.initial_velocity_min = 1.4
-	exhaust_smoke.initial_velocity_max = 2.6 if diesel else 1.8
-	exhaust_smoke.gravity = Vector3(0, 0.7, 0)
-	exhaust_smoke.scale_amount_min = 0.14
-	exhaust_smoke.scale_amount_max = 0.9 if diesel else 0.5
+	exhaust_smoke.initial_velocity_min = 1.1
+	exhaust_smoke.initial_velocity_max = 2.0 if diesel else 1.5
+	exhaust_smoke.gravity = Vector3(0, 0.9, 0)
+	exhaust_smoke.scale_amount_min = 0.12
+	exhaust_smoke.scale_amount_max = 0.55 if diesel else 0.4
 	# the pipe sits low at one rear corner of the bumper
 	var xs := -1.0 if cockpit_point.x >= 0.0 else 1.0
 	exhaust_smoke.position = Vector3(xs * sz.x * 0.30, 0.24, body_aabb.position.z + 0.03)
