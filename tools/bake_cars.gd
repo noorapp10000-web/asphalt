@@ -430,6 +430,108 @@ func _side_box(list: Array, space: Node3D, sx: float) -> AABB:
 ## out of the body into Mir0 (left door), Mir1 (right door), Mir2 (rear-view)
 ## with planar UVs; the plane (centre, normal, u, v, size) is stored as meta
 ## so the game can render a true reflection into them.
+## v60: rebuild one triangle surface keeping only the `sel` source indices
+## (remapped to a compact vertex set, materials applied by the caller).
+func _rebuild_surface(arr: Array, sel: PackedInt32Array) -> Array:
+	var V: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var remap := {}
+	var ni := PackedInt32Array(); ni.resize(sel.size())
+	var order := PackedInt32Array()
+	for t2 in sel.size():
+		var ov: int = sel[t2]
+		if not remap.has(ov):
+			remap[ov] = order.size()
+			order.append(ov)
+		ni[t2] = remap[ov]
+	var na := []
+	na.resize(Mesh.ARRAY_MAX)
+	var NV := PackedVector3Array(); NV.resize(order.size())
+	for j2 in order.size(): NV[j2] = V[order[j2]]
+	na[Mesh.ARRAY_VERTEX] = NV
+	var SN = arr[Mesh.ARRAY_NORMAL]
+	if SN is PackedVector3Array and SN.size() == V.size():
+		var NN := PackedVector3Array(); NN.resize(order.size())
+		for j2 in order.size(): NN[j2] = SN[order[j2]]
+		na[Mesh.ARRAY_NORMAL] = NN
+	var SU = arr[Mesh.ARRAY_TEX_UV]
+	if SU is PackedVector2Array and SU.size() == V.size():
+		var NU := PackedVector2Array(); NU.resize(order.size())
+		for j2 in order.size(): NU[j2] = SU[order[j2]]
+		na[Mesh.ARRAY_TEX_UV] = NU
+	var SC = arr[Mesh.ARRAY_COLOR]
+	if SC is PackedColorArray and SC.size() == V.size():
+		var NC := PackedColorArray(); NC.resize(order.size())
+		for j2 in order.size(): NC[j2] = SC[order[j2]]
+		na[Mesh.ARRAY_COLOR] = NC
+	na[Mesh.ARRAY_INDEX] = ni
+	return na
+
+## v60: cut a REAL door out of a single-shell scan body (the Corolla source
+## has no door sub-meshes, so there is nothing to hinge). Every triangle whose
+## holder-space centroid lies inside `box` leaves its body mesh and joins a
+## new node that the normal door path hinges at its front-outer corner -- the
+## door IS the original geometry, in its original spot, on its real edge.
+## `ko` is a keep-out corner for the mirror sail: a centroid beyond ALL of
+## x0 (times sx) / y0 / z0 stays in the body, so the door mirror keeps working.
+func _split_by_region(mis: Array, space: Node3D, box: AABB, ko: Dictionary, label: String) -> Array:
+	var made := []
+	var count := 0
+	for mi_node in mis:
+		var mi: MeshInstance3D = mi_node
+		if mi.mesh == null:
+			continue
+		var xf := _rel(mi, space)
+		var door_mesh := ArrayMesh.new()
+		var keep_mesh := ArrayMesh.new()
+		var door_mats := []
+		var keep_mats := []
+		for s in mi.mesh.get_surface_count():
+			if mi.mesh.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+				keep_mesh.add_surface_from_arrays(mi.mesh.surface_get_primitive_type(s), mi.mesh.surface_get_arrays(s))
+				keep_mats.append(mi.get_active_material(s))
+				continue
+			var arr := mi.mesh.surface_get_arrays(s)
+			var V: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var I = arr[Mesh.ARRAY_INDEX]
+			var idxs: PackedInt32Array = I if I is PackedInt32Array and not (I as PackedInt32Array).is_empty() else PackedInt32Array(range(V.size()))
+			var din := PackedInt32Array()
+			var keep := PackedInt32Array()
+			for t in range(0, idxs.size() - 2, 3):
+				var c: Vector3 = xf * ((V[idxs[t]] + V[idxs[t + 1]] + V[idxs[t + 2]]) / 3.0)
+				var inside := box.has_point(c)
+				if inside and not ko.is_empty():
+					if c.x * float(ko.get("sx", 1.0)) > float(ko.get("x0", INF)) and c.y > float(ko.get("y0", INF)) and c.z > float(ko.get("z0", INF)):
+						inside = false
+				if inside:
+					din.append(idxs[t]); din.append(idxs[t + 1]); din.append(idxs[t + 2])
+				else:
+					keep.append(idxs[t]); keep.append(idxs[t + 1]); keep.append(idxs[t + 2])
+			if not din.is_empty():
+				door_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _rebuild_surface(arr, din))
+				door_mats.append(mi.get_active_material(s))
+			if not keep.is_empty():
+				keep_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _rebuild_surface(arr, keep))
+				keep_mats.append(mi.get_active_material(s))
+		if door_mesh.get_surface_count() == 0:
+			continue
+		for s2 in door_mesh.get_surface_count():
+			door_mesh.surface_set_material(s2, door_mats[s2])
+		var dn := MeshInstance3D.new()
+		dn.name = "%s_cut%d" % [label, count]
+		count += 1
+		dn.mesh = door_mesh
+		dn.transform = mi.transform
+		mi.get_parent().add_child(dn)
+		if keep_mesh.get_surface_count() == 0:
+			mi.visible = false
+			mi.mesh = null
+		else:
+			for s2 in keep_mesh.get_surface_count():
+				keep_mesh.surface_set_material(s2, keep_mats[s2])
+			mi.mesh = keep_mesh
+		made.append(dn)
+	return made
+
 func _split_mirrors(list: Array, space: Node3D, eye: Vector3, half_w: float, out: Node3D) -> void:
 	var acc := []
 	for r in 3:
@@ -644,6 +746,28 @@ func bake_car(id: String) -> void:
 	if prof.has("eye"):
 		pre_eye = prof.eye
 	_split_mirrors(cat.mir, holder, pre_eye, a.size.x * 0.5, out)
+	# v60: cut real doors out of single-shell scans (Corolla; its source has
+	# no door sub-meshes) -- AFTER orientation/scale so the region is plain
+	# CarLite space, and AFTER mirrors so the reflective glass is already
+	# extracted (the mirror sail itself is protected by keep_out). Only
+	# cut_from meshes are touched, so seats / dash / furniture stay whole.
+	var dcut: Dictionary = cfg.get("door_cut", {})
+	for label in dcut.keys():
+		var rc: Dictionary = dcut[label]
+		var side := 1.0 if _box(cat.steer, holder).get_center().x >= 0.0 else -1.0
+		var x0 := float(rc.x0) * side
+		var x1 := float(rc.x1) * side
+		var rbox := AABB(Vector3(minf(x0, x1), float(rc.y0), float(rc.z0)), Vector3(absf(x1 - x0), float(rc.y1) - float(rc.y0), float(rc.z1) - float(rc.z0)))
+		var ko: Dictionary = (rc.get("keep_out", {}) as Dictionary).duplicate()
+		ko["sx"] = side
+		var from: Array = []
+		for mi in cat.body:
+			if _hit(_key(mi, raw), rc.get("cut_from", [])):
+				from.append(mi)
+		var made := _split_by_region(from, holder, rbox, ko, label)
+		if not made.is_empty():
+			cat[label] = made
+		print("v60 door_cut ", label, ": ", made.size(), " meshes moved (side ", side, ")")
 	var body := MeshInstance3D.new()
 	body.name = "Body"
 	var skip: Array = cat.wheel + cat.steer + cat.head + cat.tail + cat.ind + cat.cage

@@ -5211,7 +5211,7 @@ func _enter_car() -> void:
 		t += get_physics_process_delta_time()
 	if walker:
 		# door opens, he steps in, door shuts behind him
-		if not player.is_bike:
+		if not player.is_bike and _player_door() != null:
 			await _player_door().open_door()
 		var to_car := player.global_position - walker.global_position
 		walker.auto_target = Vector3.INF
