@@ -497,6 +497,10 @@ func spawn_player(xf: Transform3D) -> void:
 
 func _spawn_traffic(count: int) -> void:
 	var ids: Array = TRAFFIC_MIX
+	# v56: weak phones recycle a small pool of light models -- every repeat
+	# reuses the cached mesh/shaders instead of loading another supercar.
+	if Save.low_end():
+		ids = ["corolla", "fusion", "hiace", "vespa", "sonic", "corolla", "fusion", "hiace"]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
 	for k in count:
