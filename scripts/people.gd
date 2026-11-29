@@ -229,7 +229,9 @@ static func make(id: String, custom := {}) -> Node3D:
 	# v57: Cairo street -- about 40% of the women wear hijab, colour by model
 	var hj := int(lk.get("hijab", -1))
 	if hj < 0:
-		hj = (int(model.substr(1)) % 10) % HIJAB_COLS.size() + 1 if model.begins_with("f") and (int(model.substr(1)) % 10) < 4 and model != "f10" else 0
+		# f06/f10 wear textured hijabs already; f03 is sleeveless, which a
+		# hijabi would not wear, so she stays bareheaded.
+		hj = (int(model.substr(1)) % 10) % HIJAB_COLS.size() + 1 if model.begins_with("f") and (int(model.substr(1)) % 10) < 4 and model != "f10" and model != "f03" else 0
 	if hj > 0 and model.begins_with("f"):
 		_add_hijab(n, hj - 1)
 	return n
@@ -245,12 +247,14 @@ static func _hijab_mesh() -> ArrayMesh:
 	# (y from the Head bone, radius) -- closed crown over the whole skull
 	# (no hair shows), draping to the shoulders. Only the brow-to-chin band
 	# is open at the front (the face oval); crown and neck rings are closed.
+	# Smooth bell silhouette (no straight cuts); the face band opens wider at
+	# the brow and narrows toward the chin, like a wrapped oval opening.
 	var rings := [
-		[0.228, 0.014], [0.214, 0.062], [0.186, 0.100], [0.140, 0.128],
-		[0.088, 0.138], [0.038, 0.133], [-0.018, 0.121], [-0.078, 0.118],
-		[-0.138, 0.130], [-0.198, 0.156], [-0.252, 0.180],
+		[0.236, 0.016], [0.220, 0.080], [0.194, 0.122], [0.148, 0.138],
+		[0.092, 0.141], [0.040, 0.134], [-0.016, 0.122], [-0.074, 0.116],
+		[-0.132, 0.126], [-0.192, 0.150], [-0.252, 0.182],
 	]
-	var opens := [0.0, 0.0, 0.0, 62.0, 62.0, 62.0, 30.0, 0.0, 0.0, 0.0, 0.0]
+	var opens := [0.0, 0.0, 0.0, 64.0, 58.0, 46.0, 28.0, 0.0, 0.0, 0.0, 0.0]
 	var seg := 24
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -261,12 +265,24 @@ static func _hijab_mesh() -> ArrayMesh:
 		var open_deg: float = opens[ri]
 		var a0 := deg_to_rad(90.0 + open_deg * 0.5)
 		var a1 := deg_to_rad(90.0 + 360.0 - open_deg * 0.5)
+		# Cloth behaviour grows toward the hem: the drape sags over chest and
+		# back, lifts over the shoulders, and gains gentle folds and a wavy hem.
+		var drape_t: float = clampf(float(ri - 4) / float(rings.size() - 5), 0.0, 1.0)
 		for k in seg + 1:
 			var a := a0 + (a1 - a0) * k / seg
 			var nx := cos(a)
 			var nz := sin(a)
-			verts.append(Vector3(nx * r, y, nz * r))
-			normals.append(Vector3(nx, 0.15, nz).normalized())
+			var yy: float = y - 0.055 * drape_t * drape_t * pow(absf(nz), 2.0)
+			var rr: float = r + 0.008 * drape_t * sin(a * 3.0 + ri * 1.7)
+			if ri <= 4:
+				rr += 0.010 * maxf(nz, 0.0) * (1.0 - ri * 0.12)
+			if ri == rings.size() - 1:
+				yy += 0.010 * sin(a * 5.0 + 0.6)
+			var zz: float = nz * rr
+			if ri <= 3:
+				zz *= 1.0 + 0.10 * maxf(nz, 0.0) * (1.0 - ri * 0.2)
+			verts.append(Vector3(nx * rr, yy, zz))
+			normals.append(Vector3(nx, 0.35, nz).normalized())
 	for ri in rings.size() - 1:
 		for k in seg:
 			var a := ri * (seg + 1) + k
@@ -282,11 +298,32 @@ static func _hijab_mesh() -> ArrayMesh:
 	return _hijab_m
 
 static var _hijab_mats := {}
+static var _hair_hide_mat: StandardMaterial3D
 
 static func _add_hijab(n: Node3D, col_idx: int) -> void:
 	var sk := skeleton(n)
 	if sk == null:
 		return
+	# Hide the hair surface: the rigs keep hair on the only alpha-blended
+	# ("opacity") material. Under a scarf nothing of it should show, so
+	# override that surface with a fully transparent material.
+	if _hair_hide_mat == null:
+		_hair_hide_mat = StandardMaterial3D.new()
+		_hair_hide_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_hair_hide_mat.albedo_color = Color(0.0, 0.0, 0.0, 0.0)
+		_hair_hide_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_hair_hide_mat.no_depth_test = true
+	var stack: Array[Node] = [n]
+	while not stack.is_empty():
+		var c: Node = stack.pop_back()
+		stack.append_array(c.get_children())
+		var hmi := c as MeshInstance3D
+		if hmi == null or hmi.mesh == null:
+			continue
+		for si in hmi.mesh.get_surface_count():
+			var sm := hmi.mesh.surface_get_material(si)
+			if sm and (sm.resource_name.findn("opacity") >= 0 or sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED):
+				hmi.set_surface_override_material(si, _hair_hide_mat)
 	var hb := -1
 	for cand in ["Head", "head"]:
 		hb = sk.find_bone(cand)
