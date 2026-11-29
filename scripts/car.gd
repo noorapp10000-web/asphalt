@@ -92,6 +92,8 @@ var steer_wheel_mesh: Node3D
 var dash_label: Label3D
 var smoke: Array[CPUParticles3D] = []
 var engine_smoke: CPUParticles3D
+var exhaust_smoke: CPUParticles3D   # v57: tailpipe puffs (dark diesel on the microbus)
+var _puff_acc := 0.0
 var skidding := 0.0
 var _mark_last := {}
 var wet := false
@@ -1128,6 +1130,8 @@ func _build_fx(sz: Vector3, cfg: Dictionary) -> void:
 		add_child(neon_light)
 	if not is_player:
 		return
+	# v57: the exhaust uses a soft radial-gradient quad (no sphere facets)
+	exhaust_smoke = null
 	var sm := SphereMesh.new()
 	sm.radius = 0.35
 	sm.height = 0.7
@@ -1172,6 +1176,32 @@ func _build_fx(sz: Vector3, cfg: Dictionary) -> void:
 	engine_smoke.emitting = false
 	engine_smoke.position = Vector3(0, body_aabb.end.y * 0.7, body_aabb.end.z - sz.z * 0.2)
 	add_child(engine_smoke)
+	# v57: tailpipe smoke. Petrol cars breathe a faint grey haze under
+	# throttle; the microbus is a Cairo diesel -- it PUFFS black on pull-away
+	var diesel := car_id_is_hiace()
+	exhaust_smoke = CPUParticles3D.new()
+	var xm := QuadMesh.new()
+	xm.size = Vector2(0.8, 0.8)
+	var xmat: StandardMaterial3D = smat.duplicate()
+	xmat.albedo_texture = _puff_texture()
+	xmat.albedo_color = Color(0.12, 0.11, 0.1, 0.45) if diesel else Color(0.62, 0.62, 0.64, 0.10)
+	xm.material = xmat
+	exhaust_smoke.mesh = xm
+	exhaust_smoke.amount = 34 if diesel else 20
+	exhaust_smoke.lifetime = 1.1 if diesel else 0.7
+	exhaust_smoke.local_coords = false
+	exhaust_smoke.direction = Vector3(0, 0.22, -1.0)   # blast out the back, rise slowly
+	exhaust_smoke.spread = 12
+	exhaust_smoke.initial_velocity_min = 1.4
+	exhaust_smoke.initial_velocity_max = 2.6 if diesel else 1.8
+	exhaust_smoke.gravity = Vector3(0, 0.7, 0)
+	exhaust_smoke.scale_amount_min = 0.14
+	exhaust_smoke.scale_amount_max = 0.9 if diesel else 0.5
+	# the pipe sits low at one rear corner of the bumper
+	var xs := -1.0 if cockpit_point.x >= 0.0 else 1.0
+	exhaust_smoke.position = Vector3(xs * sz.x * 0.30, 0.24, body_aabb.position.z + 0.03)
+	exhaust_smoke.emitting = false
+	add_child(exhaust_smoke)
 
 ## Dashboard, steering wheel and digital gauge seen from the cockpit camera.
 func _build_interior(sz: Vector3) -> void:
@@ -1564,6 +1594,18 @@ func _update_fx() -> void:
 			k += 1
 	if engine_smoke:
 		engine_smoke.emitting = damage > 65.0 and engine_on
+	if exhaust_smoke:
+		# idle = a thin wisp, throttle = full puff. CPUParticles3D has no
+		# rate control, so duty-cycle the emitter with an accumulator
+		var puff := clampf(throttle, 0.0, 1.0)
+		var on := engine_on and (puff > 0.05 or speed_kmh < 4.0)
+		_puff_acc += 0.12 + 0.88 * puff
+		var emit := on and _puff_acc >= 1.0
+		if emit:
+			_puff_acc -= 1.0
+		elif _puff_acc > 1.0:
+			_puff_acc = 1.0
+		exhaust_smoke.emitting = emit
 	if real_steer:
 		real_steer.transform.basis = Basis(_real_steer_axis, steering / maxf(max_steer, 0.01) * PI * 0.75) * _real_steer_basis
 	if interior and interior.visible:
@@ -2509,6 +2551,22 @@ func _apply_cosmetics(cfg: Dictionary) -> void:
 		elif not std_paint.is_empty() and std_paint[0].has_meta("factory"):
 			body_color = std_paint[0].get_meta("factory")
 	set_rims(String(cfg.get("wheels", "default")))
+
+static var _puff_tex: Texture2D
+
+## Soft radial-gradient sprite for smoke particles (no mesh facets).
+static func _puff_texture() -> Texture2D:
+	if _puff_tex:
+		return _puff_tex
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y in 64:
+		for x in 64:
+			var d := Vector2(x - 31.5, y - 31.5).length() / 31.5
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			a = a * a * (3.0 - 2.0 * a)   # smoothstep falloff
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	_puff_tex = ImageTexture.create_from_image(img)
+	return _puff_tex
 
 func set_rims(kind: String) -> void:
 	var spec: Array = Save.RIMS.get(kind, [])
