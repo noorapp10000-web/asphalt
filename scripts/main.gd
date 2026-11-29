@@ -5212,7 +5212,7 @@ func _exit_pose_apply() -> void:
 		return
 	if _car_door and is_instance_valid(_car_door):
 		if _exit_p.get("handle", 0.0) > 0.001:
-			_exit_p["handle_p"] = _car_door.handle_world()
+			_exit_p["handle_p"] = _car_door.ext_handle_world() if _exit_p.get("ext_handle", false) else _car_door.handle_world()
 		if _exit_p.get("support", 0.0) > 0.001:
 			_exit_p["support_p"] = _car_door.sill_world()
 	People.pose_getout(walker.model, _exit_basis[0], _exit_basis[1], _exit_basis[2], _exit_p)
@@ -5230,14 +5230,88 @@ func _enter_car() -> void:
 	while t < 4.0 and walker and walker.global_position.distance_to(walker.auto_target) > 0.2:
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
-	if walker:
-		# door opens, he steps in, door shuts behind him
-		if not player.is_bike and _player_door() != null:
-			await _player_door().open_door()
+	if walker and not player.is_bike:
+		# v60: staged, bone-driven entry — the exact mirror of the v58 exit.
+		# Stand at the door, hand to the handle, door swings (hand rides),
+		# near foot into the footwell, duck, hips onto the seat, second foot
+		# in, pull the door shut from inside. No teleporting.
+		var door = _player_door()
+		var xf := player.global_transform
 		var to_car := player.global_position - walker.global_position
 		walker.auto_target = Vector3.INF
+		var rtw := create_tween()
+		rtw.tween_property(walker, "rotation:y", atan2(-to_car.x, -to_car.z), 0.3)
+		await rtw.finished
+		# measure the seated reference pose (same solve the exit used)
+		var stand_p := walker.global_position
+		walker.collision_layer = 0
+		walker.collision_mask = 0
+		var ap := People.anim_player(walker.model)
+		if ap:
+			ap.stop()
+			ap.active = false
+		walker.global_position = xf * player.cockpit_point
+		People.pose_seated(walker.model, xf.basis.z.normalized(), xf.basis.y.normalized(), -xf.basis.x.normalized())
+		var wsk := People.skeleton(walker.model)
+		var sx2 := 1.0 if player.cockpit_point.x >= 0.0 else -1.0
+		var dside := "Left" if sx2 > 0.0 else "Right"
+		var out_dir := (xf.basis.x * sx2).normalized()
+		var hips0 := People.bone_world(wsk, wsk.find_bone("Hips"))
+		var pedal_l := People.bone_world(wsk, wsk.find_bone("LeftFoot"))
+		var pedal_r := People.bone_world(wsk, wsk.find_bone("RightFoot"))
+		wsk.reset_bone_poses()
+		wsk.force_update_all_bone_transforms()
+		var hips_h: float = People.bone_world(wsk, wsk.find_bone("Hips")).y - walker.model.global_position.y
+		walker.global_position = stand_p
+		var sill_p: Vector3 = xf * Vector3((player.body_aabb.end.x + 0.06) * sx2, 0.0, player.cockpit_point.z + 0.25)
+		sill_p.y = stand_p.y + 0.02
+		var hips_stand := Vector3(stand_p.x, stand_p.y + hips_h + 0.02, stand_p.z)
+		_exit_p = {
+			"door_side": dside, "out": out_dir,
+			"pedal_o": pedal_l if dside == "Left" else pedal_r,
+			"pedal_i": pedal_r if dside == "Left" else pedal_l,
+			"plant_o": sill_p,
+			"plant_i": stand_p + Vector3(0, 0.02, 0) - out_dir * 0.22 - xf.basis.z.normalized() * 0.12,
+			"handle_p": door.ext_handle_world() if door else Vector3.ZERO, "grip": 0.0, "handle": 0.0, "ext_handle": true,
+			"support": 0.0, "support_p": door.sill_world() if door else Vector3.ZERO,
+			"lean": 0.02, "crouch": 0.0, "twist": 0.0,
+			"foot_out": 1.0, "foot_in": 1.0, "hips": hips_stand,
+		}
+		_exit_basis = [xf.basis.z.normalized(), xf.basis.y.normalized(), -xf.basis.x.normalized()]
+		_exit_pose_apply()
+		if door:
+			# A': hand to the handle and grip it
+			await _exit_run({"handle": 1.0, "twist": 0.12, "grip": 0.7}, 0.4)
+			# B': the pull — door starts to swing, hand rides it (halfway:
+			# the panel sweeps past where he stands, so it finishes opening
+			# WHILE he steps in behind it in C')
+			await _exit_run({"twist": 0.24, "lean": 0.06}, 0.45, func(tt: float): door.set_open(tt * 0.5))
+			# C': hand to the door card, near foot steps into the footwell,
+			# door completes its swing as he ducks in behind it
+			await _exit_run({"foot_out": 0.0, "crouch": 0.4, "lean": 0.3, "twist": 0.14, "handle": 0.0, "grip": 0.0, "support": 1.0, "hips": hips_stand + out_dir * 0.1 - xf.basis.y.normalized() * 0.12}, 0.5, func(tt: float): door.set_open(0.5 + tt * 0.5))
+		else:
+			# no door (hiace until its cut): straight staged sit-in
+			await _exit_run({"foot_out": 0.0, "crouch": 0.4, "lean": 0.3, "twist": 0.14, "hips": hips_stand + out_dir * 0.1 - xf.basis.y.normalized() * 0.12}, 0.5)
+		# D': duck deep, hips slide over the seat cushion
+		await _exit_run({"crouch": 0.85, "lean": 0.5, "foot_in": 0.4, "twist": 0.06, "hips": hips0 + out_dir * 0.12 + xf.basis.y.normalized() * 0.10, "support": 0.7}, 0.5)
+		# E': settle into the seat, second foot comes in
+		await _exit_run({"crouch": 0.25, "lean": 0.05, "foot_in": 0.0, "support": 0.0, "hips": hips0}, 0.5)
+		if door:
+			# F': hand to the interior handle, pull the door shut, let go
+			_exit_p["ext_handle"] = false
+			await _exit_run({"handle": 1.0, "grip": 0.7, "twist": 0.05}, 0.3)
+			await _exit_run({"lean": -0.02}, 0.4, func(tt: float): door.set_open(1.0 - tt))
+			await _exit_run({"handle": 0.0, "grip": 0.0, "crouch": 0.0, "lean": -0.06, "twist": 0.0}, 0.25)
+		else:
+			await _exit_run({"crouch": 0.0, "lean": -0.06, "twist": 0.0}, 0.25)
+	elif walker:
+		# bikes: no door — simple swing a leg over
+		if not player.is_bike and _player_door() != null:
+			await _player_door().open_door()
+		var to_car2 := player.global_position - walker.global_position
+		walker.auto_target = Vector3.INF
 		var tw := create_tween()
-		tw.tween_property(walker, "rotation:y", atan2(-to_car.x, -to_car.z), 0.3)
+		tw.tween_property(walker, "rotation:y", atan2(-to_car2.x, -to_car2.z), 0.3)
 		tw.tween_property(walker, "global_position", walker.global_position.lerp(player.global_position, 0.35) + Vector3.UP * 0.1, 0.45)
 		await tw.finished
 		if not player.is_bike and _car_door and is_instance_valid(_car_door):

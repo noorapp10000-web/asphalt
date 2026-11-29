@@ -68,7 +68,7 @@ func _ready() -> void:
 		body.rotation.y = atan2(side.x, side.z)
 		People.play_idle(body)
 		door.set_open(0.0)
-	elif stage in ["reach", "swing", "footdown", "half", "rise"]:
+	elif stage in ["reach", "swing", "footdown", "half", "rise", "ehandle", "eswing", "efoot", "educk", "esit"]:
 		# v58 staged exit solver: same seat solve, then pose_getout per stage
 		body.rotation.y = 0.0
 		var ap := People.anim_player(body)
@@ -125,6 +125,33 @@ func _ready() -> void:
 				door.set_open(1.0)
 				p.foot_out = 1.0; p.foot_in = 1.0; p.crouch = 0.0; p.lean = 0.02
 				p.hips = Vector3(out_p.x, hips_h, out_p.z)   # preview ground is y=0
+			# v60 staged ENTRY (mirror of the exit) -- preview of main.gd's phases
+			"ehandle":
+				door.set_open(0.0)
+				p.foot_out = 1.0; p.foot_in = 1.0; p.crouch = 0.0; p.lean = 0.02
+				p.hips = Vector3(out_p.x, hips_h, out_p.z)
+				p.handle = 1.0; p.grip = 0.7; p.twist = 0.12
+				p.handle_p = door.ext_handle_world()
+			"eswing":
+				door.set_open(0.55)
+				p.foot_out = 1.0; p.foot_in = 1.0; p.crouch = 0.0; p.lean = 0.06
+				p.hips = Vector3(out_p.x, hips_h, out_p.z)
+				p.handle = 1.0; p.grip = 0.7; p.twist = 0.24
+				p.handle_p = door.ext_handle_world()
+			"efoot":
+				door.set_open(1.0)
+				p.foot_out = 0.0; p.foot_in = 1.0; p.crouch = 0.4; p.lean = 0.3; p.twist = 0.14
+				p.hips = Vector3(out_p.x, hips_h, out_p.z) + out_dir * 0.1 - Vector3.UP * 0.12
+				p.support = 1.0; p.support_p = door.sill_world()
+			"educk":
+				door.set_open(1.0)
+				p.foot_out = 0.0; p.foot_in = 0.4; p.crouch = 0.85; p.lean = 0.5; p.twist = 0.06
+				p.hips = hips0 + out_dir * 0.12 + Vector3.UP * 0.10
+				p.support = 0.7; p.support_p = door.sill_world()
+			"esit":
+				door.set_open(1.0)
+				p.foot_out = 0.0; p.foot_in = 0.0; p.crouch = 0.25; p.lean = 0.05
+				p.hips = hips0
 		People.pose_getout(body, Vector3(0, 0, 1), Vector3.UP, Vector3(-1, 0, 0), p)
 	else:
 		# seat solve identical to main.gd _exit_car

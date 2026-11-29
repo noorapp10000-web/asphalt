@@ -18,6 +18,7 @@ var _scissor := false
 var _pivot: Node3D         # the car's real baked door pivot
 var _handle_local := Vector3.ZERO   # interior handle in pivot space (v58)
 var _sill_local := Vector3.ZERO     # door-card top, pivot space (v58)
+var _ext_handle_local := Vector3.ZERO   # exterior pull handle, pivot space (v60)
 var _has_handle := false
 
 static func attach(car: Node3D) -> Node3D:
@@ -71,6 +72,8 @@ static func attach(car: Node3D) -> Node3D:
 		# pivot space: hinge front = z 0, door extends to -z (rear)
 		d._handle_local = Vector3(db.get_center().x - sx * db.size.x * 0.35, db.position.y + db.size.y * 0.62, db.position.z + db.size.z * 0.25)
 		d._sill_local = Vector3(db.get_center().x - sx * db.size.x * 0.15, db.position.y + db.size.y * 0.68, db.position.z + db.size.z * 0.5)
+		# v60: exterior pull handle -- outer skin, belt line, rear third
+		d._ext_handle_local = Vector3(db.get_center().x + sx * db.size.x * 0.5, db.position.y + db.size.y * 0.45, db.position.z + db.size.z * 0.28)
 		d._has_handle = true
 	car.add_child(d)
 	return d
@@ -79,6 +82,12 @@ static func attach(car: Node3D) -> Node3D:
 func handle_world() -> Vector3:
 	if _has_handle and _pivot != null:
 		return _pivot.global_transform * _handle_local
+	return global_position
+
+## v60: world position of the exterior pull handle (moves with the swing).
+func ext_handle_world() -> Vector3:
+	if _has_handle and _pivot != null:
+		return _pivot.global_transform * _ext_handle_local
 	return global_position
 
 ## v58: top of the door card midway back — where a hand pushes off.
