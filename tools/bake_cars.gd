@@ -469,8 +469,16 @@ func _rebuild_surface(arr: Array, sel: PackedInt32Array) -> Array:
 ## v60: midpoint helper for the boundary subdivision below. Appends the
 ## interpolated vertex to the soup and returns its index.
 func _ext_mid(ext: Dictionary, i0: int, i1: int) -> int:
+	# v60b: share midpoints along a soup edge -- adjacent triangles used to
+	# each append their own copy, doubling the refined vertex count.
+	if not ext.has("edges"):
+		ext.edges = {}
+	var ekey := str(mini(i0, i1)) + "_" + str(maxi(i0, i1))
+	if ext.edges.has(ekey):
+		return ext.edges[ekey]
 	var V: PackedVector3Array = ext.v
 	var idx := V.size()
+	ext.edges[ekey] = idx
 	V.append((V[i0] + V[i1]) * 0.5)
 	var HP: PackedVector3Array = ext.hp
 	HP.append((HP[i0] + HP[i1]) * 0.5)
@@ -497,7 +505,7 @@ func _in_ko(p: Vector3, ko: Dictionary) -> bool:
 ## doorway. `ko` keep-out corner: fully beyond x0*sx / y0 / z0 = stays.
 func _emit_region_tri(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32Array, i0: int, i1: int, i2: int, box: AABB, ko: Dictionary, depth: int) -> void:
 	var V: PackedVector3Array = ext.hp
-	if depth >= 6:
+	if depth >= 5:
 		var c := (V[i0] + V[i1] + V[i2]) / 3.0
 		if box.has_point(c) and not _in_ko(c, ko):
 			din.append(i0); din.append(i1); din.append(i2)
