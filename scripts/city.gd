@@ -1392,21 +1392,107 @@ func _build_speed_bumps() -> void:
 
 func _bump(p: Vector3, along: Vector3, half: float) -> void:
 	var across := along.cross(Vector3.UP)
-	var b := Basis.looking_at(across, Vector3.UP) * Basis(Vector3.RIGHT, PI * 0.5)
-	# v57: Cairo-real profile -- 13cm tall, ~1.0m wide, harsh when taken fast
-	var R := 0.7
-	var c := p - Vector3(0, R - 0.13, 0)
-	_batch("bump", _cyl_mesh(R, R, half * 2.0 - 0.6, 32), mats.bump, Transform3D(b, c), 160.0, false)
+	var b := Basis(across, Vector3.UP, across.cross(Vector3.UP))
+	# v59: Egyptian modular rubber bump (reference photos): 50cm modules,
+	# alternating yellow/black, herringbone tread + bolt heads, 7cm tall,
+	# 50cm deep with gentle ramps, curb to curb.
+	var span := half * 2.0
+	var meshes := _bump_meshes(span)
+	var bm := _bump_mats()
+	_batch("bump_y", meshes[0], bm[0], Transform3D(b, p), 160.0, false)
+	_batch("bump_b", meshes[1], bm[1], Transform3D(b, p), 160.0, false)
 	var cs := CollisionShape3D.new()
-	var shp := CylinderShape3D.new()
-	shp.radius = R
-	shp.height = half * 2.0 - 0.6
+	var shp := BoxShape3D.new()
+	shp.size = Vector3(span, 0.07, 0.5)
 	cs.shape = shp
-	cs.transform = Transform3D(b, c)
+	cs.transform = Transform3D(b, p + Vector3(0, 0.035, 0))
 	_col_bump.add_child(cs)
 	for s in [-1.0, 1.0]:
 		var sp: Vector3 = p + along * s * 22.0 - across * s * (half + 0.6) + Vector3(0, CURB_H, 0)
 		_warning_sign(sp, _yaw_of(along * s), "مطب")
+
+static var _bump_tread_tex: ImageTexture
+static var _bump_mat_y: StandardMaterial3D
+static var _bump_mat_b: StandardMaterial3D
+
+static func _bump_tread() -> ImageTexture:
+	if _bump_tread_tex:
+		return _bump_tread_tex
+	var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
+	for y in 128:
+		for x in 128:
+			var row := y >> 4
+			var ph := x + (y & 15) if (row & 1) == 0 else x + 16 - (y & 15)
+			var v := 0.62 if (ph & 15) < 3 else 1.0
+			if x < 4 or x > 123 or y < 3 or y > 124:
+				v = 0.35
+			img.set_pixel(x, y, Color(v, v, v))
+	for bp in [Vector2(32, 32), Vector2(96, 32), Vector2(32, 96), Vector2(96, 96)]:
+		for dy in range(-5, 6):
+			for dx in range(-5, 6):
+				if dx * dx + dy * dy <= 25:
+					img.set_pixel(int(bp.x) + dx, int(bp.y) + dy, Color(0.12, 0.12, 0.12))
+	_bump_tread_tex = ImageTexture.create_from_image(img)
+	return _bump_tread_tex
+
+static func _bump_mats() -> Array:
+	if _bump_mat_y == null:
+		var tex := _bump_tread()
+		_bump_mat_y = StandardMaterial3D.new()
+		_bump_mat_y.albedo_color = Color(0.85, 0.66, 0.06)
+		_bump_mat_y.albedo_texture = tex
+		_bump_mat_y.roughness = 0.9
+		_bump_mat_y.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_bump_mat_b = StandardMaterial3D.new()
+		_bump_mat_b.albedo_color = Color(0.07, 0.07, 0.08)
+		_bump_mat_b.albedo_texture = tex
+		_bump_mat_b.roughness = 0.95
+		_bump_mat_b.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return [_bump_mat_y, _bump_mat_b]
+
+static func _bump_meshes(span: float) -> Array:
+	# Trapezoid profile in the driving direction: 15cm ramp, 20cm plateau,
+	# 15cm ramp, 7cm tall. Extruded per 50cm module along the crossing axis.
+	var prof := [Vector2(-0.25, 0.0), Vector2(-0.10, 0.07), Vector2(0.10, 0.07), Vector2(0.25, 0.0)]
+	var mw := 0.5
+	var n := int(ceil(span / mw))
+	var out := []
+	for parity in 2:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in n:
+			if i % 2 != parity:
+				continue
+			var x0 := -span * 0.5 + i * mw
+			var x1 := minf(x0 + mw, span * 0.5)
+			for s in 3:
+				var a2: Vector2 = prof[s]
+				var b2: Vector2 = prof[s + 1]
+				var d := (b2 - a2).normalized()
+				var nrm := Vector3(0, d.x, -d.y)
+				var vs := [
+					Vector3(x0, a2.y, a2.x), Vector3(x1, a2.y, a2.x),
+					Vector3(x1, b2.y, b2.x), Vector3(x0, b2.y, b2.x),
+				]
+				var uvs := [
+					Vector2(0, (a2.x + 0.25) * 2.0), Vector2((x1 - x0) / mw, (a2.x + 0.25) * 2.0),
+					Vector2((x1 - x0) / mw, (b2.x + 0.25) * 2.0), Vector2(0, (b2.x + 0.25) * 2.0),
+				]
+				for tri in [[0, 1, 2], [0, 2, 3]]:
+					for vi in tri:
+						st.set_normal(nrm)
+						st.set_uv(uvs[vi])
+						st.add_vertex(vs[vi])
+			# end caps on the outer ends of the whole bump
+			if i == 0 or i == n - 1:
+				var cx := x0 if i == 0 else x1
+				for tri in [[0, 1, 2], [0, 2, 3]]:
+					for vi in tri:
+						st.set_normal(Vector3(-1 if i == 0 else 1, 0, 0))
+						st.set_uv(Vector2((prof[vi].x + 0.25) * 2.0, prof[vi].y / 0.07))
+						st.add_vertex(Vector3(cx, prof[vi].y, prof[vi].x))
+		out.append(st.commit())
+	return out
 
 # --------------------------------------------------------- fuel station ---
 func _build_gas_station() -> void:
