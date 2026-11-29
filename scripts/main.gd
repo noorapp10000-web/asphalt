@@ -12,6 +12,7 @@ const Sfx := preload("res://scripts/sfx.gd")
 const GaugeUI := preload("res://scripts/gauge.gd")
 const People := preload("res://scripts/people.gd")
 const WalkerScript := preload("res://scripts/walker.gd")
+const FuelSeq := preload("res://scripts/fuel_seq.gd")
 const MicroLine := preload("res://scripts/micro_line.gd")
 var micro_line: MicroLine   # v46: riders, sliding door and voices of the microbus line
 const MicroRoute := preload("res://scripts/micro_route.gd")
@@ -45,6 +46,7 @@ var traffic: Array[Car] = []
 var people: Node3D
 var walker: CharacterBody3D
 var on_foot := false
+var _fuel_seq: RefCounted
 var driver_body: Node3D
 var _grips: Array = []
 var _entering := false
@@ -2582,7 +2584,8 @@ func _ctx_set(c: String) -> void:
 	_ctx = c
 	ctx_btn.visible = c != ""
 	match c:
-		"fuel": ctx_btn.text = tr2("Refuel & repair ($%d)", "تموين وتصليح ($%d)") % _service_cost()
+		"fuel": ctx_btn.text = tr2("Fill up — pump it yourself", "تموين — املأ بنفسك")
+		"fueling": pass   # the sequence rewrites the button every frame
 		"garage": ctx_btn.text = tr2("Open garage", "افتح الجراج")
 		"lot": ctx_btn.text = tr2("Parking challenges", "تحديات الركن")
 		"exit", "enter": ctx_btn.visible = false
@@ -2602,15 +2605,19 @@ func _service_cost() -> int:
 func _do_ctx() -> void:
 	match _ctx:
 		"fuel":
-			var cost := _service_cost()
-			if int(Save.data.money) >= cost:
-				Save.add_money(-cost)
-				player.fuel = 100.0
-				player.damage = 0.0
-				_toast(tr2("Tank full, car repaired", "التانك اتملى والعربية اتصلحت"))
-			else:
+			if player.fuel >= 99.0:
+				_toast(tr2("Tank is already full", "التانك مليان أصلاً"))
+				_ctx_set("fuel")
+			elif int(Save.data.money) < 10:
 				_toast(tr2("Not enough money", "الفلوس مش كفاية"))
-			_ctx_set("fuel")
+				_ctx_set("fuel")
+			else:
+				if _fuel_seq == null:
+					_fuel_seq = FuelSeq.new()
+				_fuel_seq.start(self)
+		"fueling":
+			if _fuel_seq != null:
+				_fuel_seq.cancel = true
 		"garage":
 			_ctx_set("")
 			open_garage()
@@ -5047,6 +5054,8 @@ func _set_on_foot(v: bool) -> void:
 func _exit_car() -> void:
 	if player == null or on_foot or player.speed_kmh > 3.0:
 		return
+	if _fuel_seq != null and _fuel_seq.running:
+		return
 	_ctx_set("")
 	player.select_range("P")
 	player.handbrake = true
@@ -5070,6 +5079,9 @@ func _exit_car() -> void:
 
 func _enter_car() -> void:
 	if not on_foot or walker == null or _entering:
+		return
+	if _fuel_seq != null and _fuel_seq.running:
+		_toast(tr2("Finish fuelling first", "خلّص التموين الأول"))
 		return
 	_entering = true
 	_ctx_set("")
@@ -5095,6 +5107,8 @@ func _enter_car() -> void:
 
 func _update_foot_ctx() -> void:
 	if mode != Mode.FREE or player == null or _entering:
+		return
+	if _fuel_seq != null and _fuel_seq.running:
 		return
 	if on_foot:
 		var near := walker and walker.global_position.distance_to(_door_point()) < 2.6

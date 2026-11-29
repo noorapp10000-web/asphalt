@@ -645,7 +645,6 @@ func street_kit() -> void:
 	for i in NB + 1:
 		for j in NB + 1:
 			var I := Vector3(L[i], 0, L[j])
-			_street_name_sign(I, i, j)
 			for d in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
 				var axis := "x" if absf(d.x) > 0.5 else "z"
 				var along: float = C.hw(i) if axis == "x" else C.hw(j)
@@ -687,13 +686,6 @@ func street_kit() -> void:
 		var mp := Vector3(mid.x, C.CURB_H, mid.y) + side
 		if not C._in_canal(mp):
 			_no_parking(mp, Vector3(0, 0, -1) if long_x else Vector3(-1, 0, 0))
-		var mp2 := Vector3(mid.x - (14.0 if long_x else 0.0), C.CURB_H, mid.y - (0.0 if long_x else 14.0)) - side
-		if not C._in_canal(mp2):
-			var face_d := Vector3(0, 0, 1) if long_x else Vector3(1, 0, 0)
-			if minf(rect.size.x, rect.size.y) > 20.0:
-				_speed_limit(mp2, face_d, 60)
-			else:
-				_warning_sign(mp2, face_d, "bump")
 
 func flush_chunks() -> void:
 	for ck in chunks.keys():
