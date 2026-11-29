@@ -1428,16 +1428,24 @@ func _physics_process(dt: float) -> void:
 	# v31: sharper rack -- full lock at parking speed, only mild reduction at speed
 	var lim := lerpf(max_steer, max_steer * 0.24, pow(speed_factor, 0.8))
 	if is_bike:
-		lim *= lerpf(1.0, 0.25, wheelie_frac())
+		# v57: a bike's bar moves centimetres, not lock-to-lock -- far less
+		# road-wheel angle, and the whole thing comes in gentler, so the
+		# bike carves instead of darting.
+		lim *= lerpf(0.45, 0.65, speed_factor) * lerpf(1.0, 0.25, wheelie_frac())
 	var centring := absf(steer_in) < 0.01 or signf(-steer_in) != signf(steering)
 	var rate := lerpf(4.2, 1.8, speed_factor) * (1.5 if centring else 1.0) * steer_sens
+	if is_bike:
+		rate *= 0.5
 	steering = move_toward(steering, -steer_in * lim, rate * dt)
 	# yaw stability: damp oversteer wobble at speed unless drifting on purpose
 	if is_bike:
 		_bike_anim(dt)
 	if not handbrake and speed_kmh > 25.0:
 		var yaw_rate := angular_velocity.dot(global_transform.basis.y)
-		apply_torque(-global_transform.basis.y * yaw_rate * mass * 0.35 * speed_factor)
+		# v57: bikes get much stronger yaw damping -- a light frame on two
+		# patches otherwise spins like a top.
+		var yaw_damp := 1.8 if is_bike else 0.35
+		apply_torque(-global_transform.basis.y * yaw_rate * mass * yaw_damp * speed_factor)
 	_stabilise()
 	# v36: lateral tyre force -- kill sideways skating (realistic cornering).
 	# Grounded, not drifting on the handbrake: the car follows its wheels.
@@ -3001,7 +3009,12 @@ func _bike_anim(dt: float) -> void:
 	bike_steer_pv.transform.basis = Basis(axis, steering)
 	_wheelie_step(dt)
 	var yaw_rate := angular_velocity.dot(global_transform.basis.y)
-	var want := clampf(atan(yaw_rate * absf(forward_speed) / 9.8), -0.7, 0.7)
+	# v57: the body itself rolls ~10-20 deg into a corner; the Lean node now
+	# only adds what the physics body is missing to reach the natural total
+	# (capped at ~32 deg -- the old 40 deg peg made pegs scrape at 25 km/h).
+	var total := clampf(atan(yaw_rate * absf(forward_speed) / 9.8), -0.56, 0.56)
+	var body_roll := asin(clampf(global_transform.basis.x.y, -1.0, 1.0))
+	var want := clampf(total - body_roll, -0.5, 0.5)
 	_bike_lean_a = lerpf(_bike_lean_a, want, 1.0 - exp(-5.0 * dt))
 	bike_lean.transform.basis = Basis(Vector3.FORWARD, _bike_lean_a)
 
