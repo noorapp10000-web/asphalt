@@ -41,98 +41,127 @@ func finish(k: Kit, name: String, vis := 0.0) -> MeshInstance3D:
 # ======================================================== GRAND MOSQUE ====
 ## Footprint W (x) by D (z) centred on o, front (+z local) faces the street.
 func grand_mosque(o: Vector3, yaw: float, W: float, D: float) -> void:
+	# v57: torn down and rebuilt from code, Ottoman-Egyptian silhouette
+	# (Muhammad-Ali style): cascading domes, pencil minarets, rich stone
+	# bands, star-tile mosaics, big portal. Baked into the city kit -- one
+	# draw per material, so the detail costs nothing on weak phones.
 	var k := new_kit(o, yaw)
-	var plinth := 0.9
+	var plinth := 1.1
 	var base := G + plinth
-	# --- plinth with stone base course + front stairs
+	var LEAD := Color(0.38, 0.42, 0.46)
+	# --- plinth + wide ceremonial stairs
 	k.style(STONE, 0.9)
 	k.box(Vector3(W, plinth, D), Vector3(0, G + plinth * 0.5, 0), Basis(), true)
 	k.style(MARBLE, 0.4)
-	k.box(Vector3(W + 0.3, 0.12, D + 0.3), Vector3(0, base + 0.06, 0))
-	for s in 5:
+	k.box(Vector3(W + 0.4, 0.14, D + 0.4), Vector3(0, base + 0.07, 0))
+	for s in 6:
 		k.style(MARBLE.darkened(0.04 * (s % 2)), 0.45)
-		var sw := 14.0 - s * 0.6
-		k.box(Vector3(sw, plinth / 5.0 * (s + 1), 0.45), Vector3(0, G + plinth / 10.0 * (s + 1), D * 0.5 + 0.45 * (5 - s) - 0.2), Basis(), true)
-	# --- prayer hall (back half)
-	var hall_d := D * 0.48
+		var sw := 16.0 - s * 0.5
+		k.box(Vector3(sw, plinth / 6.0 * (s + 1), 0.5), Vector3(0, G + plinth / 12.0 * (s + 1), D * 0.5 + 0.5 * (6 - s) - 0.2), Basis(), true)
+	# stair balustrades
+	for sx in [-1.0, 1.0]:
+		k.style(STONE, 0.8)
+		k.beam(Vector3(sx * 8.2, G + 0.2, D * 0.5 + 3.0), Vector3(sx * 8.2, base + 0.5, D * 0.5 - 0.2), 0.35)
+	# --- prayer hall
+	var hall_d := D * 0.52
 	var hall_z := -D * 0.5 + hall_d * 0.5
-	var hall_h := 11.0
+	var hall_h := 12.0
 	k.style(SAND, 0.85)
 	k.box(Vector3(W - 1.0, hall_h, hall_d), Vector3(0, base + hall_h * 0.5, hall_z), Basis(), true)
-	# horizontal stone bands + blue tile frieze
+	# pilaster strips along the walls
+	k.style(SAND.lightened(0.06), 0.8)
+	var npil := int((W - 1.0) / 4.0)
+	for i in npil + 1:
+		var x := -(W - 1.0) * 0.5 + i * (W - 1.0) / npil
+		k.box(Vector3(0.5, hall_h, 0.3), Vector3(x, base + hall_h * 0.5, hall_z - hall_d * 0.5 - 0.05), Basis(), true)
+	# stone bands + double blue tile friezes with star mosaics
 	k.style(STONE, 0.8)
-	for yy in [1.0, hall_h - 2.2]:
-		k.box(Vector3(W - 0.7, 0.35, hall_d + 0.3), Vector3(0, base + yy, hall_z))
-	k.style(TILE_BLUE, 0.3, 0.1)
-	k.box(Vector3(W - 0.8, 0.9, hall_d + 0.2), Vector3(0, base + hall_h - 1.2, hall_z))
+	for yy in [1.0, hall_h * 0.55, hall_h - 2.2]:
+		k.box(Vector3(W - 0.6, 0.4, hall_d + 0.3), Vector3(0, base + yy, hall_z))
+	for yy in [hall_h * 0.55 + 1.1, hall_h - 1.2]:
+		k.style(TILE_BLUE, 0.3, 0.1)
+		k.box(Vector3(W - 0.8, 0.9, hall_d + 0.2), Vector3(0, base + yy, hall_z))
+		# gold 8-star mosaic row set into the frieze
+		var nstar := int((W - 1.0) / 1.6)
+		for i in nstar:
+			var x := -(W - 1.0) * 0.5 + (i + 0.5) * (W - 1.0) / nstar
+			k.style(GOLD, 0.35, 0.85)
+			k.extrude(Kit.star_poly(0.34, 0.15, 8), 0.05, Vector3(x, base + yy, hall_z + hall_d * 0.5 + 0.12))
+	# cornice + crenellations
 	k.style(MARBLE, 0.5)
-	k.box(Vector3(W - 0.5, 0.4, hall_d + 0.5), Vector3(0, base + hall_h + 0.2, hall_z))
-	# crenellations (sharafat) around the hall roof
-	_merlons(k, Vector3(-(W - 1.0) * 0.5, base + hall_h + 0.4, hall_z + hall_d * 0.5), Vector3(1, 0, 0), W - 1.0)
-	_merlons(k, Vector3(-(W - 1.0) * 0.5, base + hall_h + 0.4, hall_z - hall_d * 0.5), Vector3(1, 0, 0), W - 1.0)
-	_merlons(k, Vector3(-(W - 1.0) * 0.5, base + hall_h + 0.4, hall_z - hall_d * 0.5), Vector3(0, 0, 1), hall_d)
-	_merlons(k, Vector3((W - 1.0) * 0.5, base + hall_h + 0.4, hall_z - hall_d * 0.5), Vector3(0, 0, 1), hall_d)
-	# arched windows with frames on sides + back (upper + lower row)
-	var nside := int(hall_d / 4.2)
+	k.box(Vector3(W - 0.4, 0.45, hall_d + 0.6), Vector3(0, base + hall_h + 0.22, hall_z))
+	_merlons(k, Vector3(-(W - 1.0) * 0.5, base + hall_h + 0.45, hall_z + hall_d * 0.5), Vector3(1, 0, 0), W - 1.0)
+	_merlons(k, Vector3(-(W - 1.0) * 0.5, base + hall_h + 0.45, hall_z - hall_d * 0.5), Vector3(1, 0, 0), W - 1.0)
+	_merlons(k, Vector3(-(W - 1.0) * 0.5, base + hall_h + 0.45, hall_z - hall_d * 0.5), Vector3(0, 0, 1), hall_d)
+	_merlons(k, Vector3((W - 1.0) * 0.5, base + hall_h + 0.45, hall_z - hall_d * 0.5), Vector3(0, 0, 1), hall_d)
+	# arched windows: lower tall row + upper paired row, colored glass
+	var nside := int(hall_d / 4.0)
 	for s in [-1.0, 1.0]:
 		for i in nside:
 			var z := hall_z - hall_d * 0.5 + (i + 0.5) * hall_d / nside
 			var rot := Basis(Vector3.UP, s * PI * 0.5)
-			_arch_window(k, Vector3(s * (W - 1.0) * 0.5, base + 1.8, z), rot, 1.6, 3.6)
-			_arch_window(k, Vector3(s * (W - 1.0) * 0.5, base + 6.4, z), rot, 1.2, 2.4)
-	var nback := int((W - 1.0) / 4.2)
+			_arch_window(k, Vector3(s * (W - 1.0) * 0.5, base + 1.8, z), rot, 1.6, 3.8)
+			_arch_window(k, Vector3(s * (W - 1.0) * 0.5, base + 6.8, z), rot, 1.2, 2.6)
+	var nback := int((W - 1.0) / 4.0)
 	for i in nback:
 		var x := -(W - 1.0) * 0.5 + (i + 0.5) * (W - 1.0) / nback
-		_arch_window(k, Vector3(x, base + 1.8, hall_z - hall_d * 0.5), Basis(Vector3.UP, PI), 1.6, 3.6)
-		_arch_window(k, Vector3(x, base + 6.4, hall_z - hall_d * 0.5), Basis(Vector3.UP, PI), 1.2, 2.4)
-	# hall facade towards the courtyard: arcade of 5 big arches + doors
+		_arch_window(k, Vector3(x, base + 1.8, hall_z - hall_d * 0.5), Basis(Vector3.UP, PI), 1.6, 3.8)
+		_arch_window(k, Vector3(x, base + 6.8, hall_z - hall_d * 0.5), Basis(Vector3.UP, PI), 1.2, 2.6)
+	# hall facade towards courtyard: grand arcade of 7 arches
 	var hf := hall_z + hall_d * 0.5
-	for i in 5:
-		var x := -(W - 1.0) * 0.5 + (i + 0.5) * (W - 1.0) / 5.0
-		_arch_window(k, Vector3(x, base + 0.0, hf), Basis(), 3.2, 6.5, true)
-	# --- main dome on a windowed drum
-	var dr := minf(W, hall_d) * 0.34
-	var dy := base + hall_h + 0.4
+	for i in 7:
+		var x := -(W - 1.0) * 0.5 + (i + 0.5) * (W - 1.0) / 7.0
+		_arch_window(k, Vector3(x, base + 0.0, hf), Basis(), 3.0, 7.0, true)
+	# --- dome cascade: main dome + 4 semi domes + corner + eaves domes
+	var dr := minf(W, hall_d) * 0.35
+	var dy := base + hall_h + 0.45
+	# tall windowed drum
 	k.style(SAND, 0.8)
-	k.lathe([Vector2(0, 0), Vector2(dr + 1.2, 0), Vector2(dr + 1.2, 1.0), Vector2(dr + 0.3, 1.0)], Vector3(0, dy, hall_z), 16)
-	k.cyl(dr + 0.3, 3.6, Vector3(0, dy + 2.8, hall_z), 16, false)
+	k.lathe([Vector2(0, 0), Vector2(dr + 1.4, 0), Vector2(dr + 1.4, 1.2), Vector2(dr + 0.3, 1.2)], Vector3(0, dy, hall_z), 16)
+	k.cyl(dr + 0.3, 4.2, Vector3(0, dy + 3.3, hall_z), 16, false)
 	k.style(STONE, 0.7)
-	k.cyl(dr + 0.55, 0.35, Vector3(0, dy + 4.6, hall_z), 16)
+	k.cyl(dr + 0.6, 0.4, Vector3(0, dy + 5.4, hall_z), 16)
 	for i in 16:
 		var a := TAU * (i + 0.5) / 16.0
 		var rot := Basis(Vector3.UP, -a + PI * 0.5)
-		var p := Vector3(cos(a) * (dr + 0.3), dy + 1.6, hall_z + sin(a) * (dr + 0.3))
-		k.style(GLASS, 0.1, 0.4, 0.0)
-		k.extrude(Kit.arch_poly(0.8, 2.2), 0.06, p, rot)
+		var p := Vector3(cos(a) * (dr + 0.3), dy + 2.0, hall_z + sin(a) * (dr + 0.3))
+		k.style(Color(0.55, 0.75, 0.85), 0.1, 0.4, 0.15)
+		k.extrude(Kit.arch_poly(0.85, 2.6, 0.3), 0.06, p, rot)
 		k.style(MARBLE, 0.5)
-		k.extrude(Kit.arch_poly(1.1, 2.45), 0.03, p - rot * Vector3(0, 0.12, 0.0), rot)
-	k.style(DOME_GREEN, 0.35, 0.35)
-	k.dome(dr + 0.3, Vector3(0, dy + 4.75, hall_z), 28, 10, 0.0, 1.05)
-	# gold ribs on the dome
-	k.style(GOLD, 0.3, 0.9)
-	for i in 12:
-		var a := TAU * i / 12.0
-		var pts := []
-		for t in 7:
-			var aa := PI * 0.5 * t / 6.0
-			pts.append(Vector3(cos(a) * cos(aa) * (dr + 0.36), dy + 4.75 + sin(aa) * (dr + 0.36) * 1.05, hall_z + sin(a) * cos(aa) * (dr + 0.36)))
-		for t in 6:
-			k.beam(pts[t], pts[t + 1], 0.14)
-	_finial(k, Vector3(0, dy + 4.75 + (dr + 0.3) * 1.05, hall_z), 1.3)
-	# --- four corner domes on the hall
+		k.extrude(Kit.arch_poly(1.15, 2.85, 0.3), 0.03, p - rot * Vector3(0, 0.12, 0.0), rot)
+	# 4 semi-domes hugging the drum (cascade silhouette)
+	for i in 4:
+		var a := TAU * i / 4.0 + PI * 0.25
+		var p := Vector3(cos(a) * (dr + 0.9), dy - 0.3, hall_z + sin(a) * (dr + 0.9))
+		k.style(SAND, 0.8)
+		k.cyl(dr * 0.42, 1.6, p + Vector3(0, 0.8, 0), 12, false)
+		k.style(DOME_GREEN, 0.32, 0.4)
+		k.dome(dr * 0.45, p + Vector3(0, 1.6, 0), 16, 7, 0.2, 0.9)
+		_finial(k, p + Vector3(0, 1.6 + dr * 0.45 * 0.9 + 0.4, 0), 0.5)
+	# main dome: fuller onion + gold ribs + crescent finial
+	k.style(DOME_GREEN, 0.32, 0.4)
+	k.dome(dr + 0.3, Vector3(0, dy + 5.8, hall_z), 32, 12, 0.12, 1.12)
+	_crescent_finial(k, Vector3(0, dy + 5.8 + (dr + 0.3) * 1.12, hall_z), 1.6)
+	# corner domes + eaves domes along the roofline
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			var p := Vector3(sx * ((W - 1.0) * 0.5 - 3.0), base + hall_h + 0.4, hall_z + sz * (hall_d * 0.5 - 3.0))
+			var p := Vector3(sx * ((W - 1.0) * 0.5 - 3.0), base + hall_h + 0.45, hall_z + sz * (hall_d * 0.5 - 3.0))
 			k.style(SAND, 0.8)
-			k.ngon_prism(2.4, 8, 1.6, p)
-			k.style(DOME_GREEN, 0.35, 0.35)
-			k.dome(2.2, p + Vector3(0, 1.6, 0), 14, 6, 0.35)
-			_finial(k, p + Vector3(0, 1.6 + 2.5, 0), 0.6)
-	# --- courtyard (sahn) with riwaq arcades on 3 sides
+			k.ngon_prism(2.5, 8, 1.8, p)
+			k.style(DOME_GREEN, 0.32, 0.4)
+			k.dome(2.3, p + Vector3(0, 1.8, 0), 16, 7, 0.35)
+			_finial(k, p + Vector3(0, 1.8 + 2.7, 0), 0.55)
+	var neave := int((W - 1.0) / 5.0)
+	for i in neave:
+		if absf(-(W - 1.0) * 0.5 + (i + 0.5) * (W - 1.0) / neave) < dr + 2.0: continue
+		var x := -(W - 1.0) * 0.5 + (i + 0.5) * (W - 1.0) / neave
+		var p := Vector3(x, base + hall_h + 0.45, hall_z + hall_d * 0.5 - 1.6)
+		k.style(DOME_GREEN, 0.32, 0.4)
+		k.dome(1.5, p, 12, 5, 0.25)
+	# --- courtyard: patterned floor, riwaq arcades, fountain, palms
 	var cz0 := hf
 	var cz1 := D * 0.5 - 0.5
 	var cd := cz1 - cz0
-	# patterned marble floor
 	var nx := int(W / 2.0)
 	var nz := int(cd / 2.0)
 	for ix in nx:
@@ -140,62 +169,65 @@ func grand_mosque(o: Vector3, yaw: float, W: float, D: float) -> void:
 			var light := (ix + iz) % 2 == 0
 			k.style(MARBLE if light else Color(0.72, 0.66, 0.58), 0.35)
 			k.box(Vector3(W / nx - 0.02, 0.02, cd / nz - 0.02), Vector3(-W * 0.5 + (ix + 0.5) * W / nx, base + 0.13, cz0 + (iz + 0.5) * cd / nz))
-	var arc_d := 4.0
+	var arc_d := 4.2
 	_riwaq(k, Vector3(-W * 0.5 + 0.5, base, cz0), Vector3(0, 0, 1), cd - 0.5, arc_d, 1.0)
 	_riwaq(k, Vector3(W * 0.5 - 0.5, base, cz1 - 0.5), Vector3(0, 0, -1), cd - 0.5, arc_d, 1.0)
-	# front riwaq split by the gate portal
-	var gw := 9.0
+	var gw := 10.0
 	var side_l := (W - 1.0 - gw) * 0.5
 	_riwaq(k, Vector3(W * 0.5 - 0.5, base, cz1), Vector3(-1, 0, 0), side_l, arc_d, 1.0)
 	_riwaq(k, Vector3(-gw * 0.5, base, cz1), Vector3(-1, 0, 0), side_l, arc_d, 1.0)
-	# --- monumental gate (pishtaq) with carved wooden doors
+	# --- monumental portal (pishtaq) with tiers + twin niches
 	var gz := cz1 + 0.2
-	var gh := 13.0
+	var gh := 14.5
 	k.style(SAND, 0.85)
-	k.box(Vector3(gw + 2.0, gh, 3.2), Vector3(0, base + gh * 0.5, gz - 1.0), Basis(), false)
+	k.box(Vector3(gw + 2.4, gh, 3.4), Vector3(0, base + gh * 0.5, gz - 1.0), Basis(), false)
 	k.style(STONE, 0.75)
-	k.box(Vector3(gw + 2.4, 0.5, 3.6), Vector3(0, base + gh, gz - 1.0))
-	_merlons(k, Vector3(-(gw + 2.0) * 0.5, base + gh + 0.25, gz + 0.6), Vector3(1, 0, 0), gw + 2.0)
-	# recessed arch with muqarnas-ish tiers
+	k.box(Vector3(gw + 2.8, 0.5, 3.8), Vector3(0, base + gh, gz - 1.0))
+	_merlons(k, Vector3(-(gw + 2.4) * 0.5, base + gh + 0.25, gz + 0.7), Vector3(1, 0, 0), gw + 2.4)
+	# flanking niches with small muqarnas hoods
+	for sx in [-1.0, 1.0]:
+		var nx2: float = sx * (gw * 0.5 + 0.6)
+		k.style(TILE_BLUE, 0.3, 0.1)
+		k.extrude(Kit.arch_poly(1.4, 4.2, 0.5), 0.06, Vector3(nx2, base + 1.0, gz + 0.75))
+		k.style(MARBLE, 0.45)
+		k.extrude(Kit.arch_poly(1.7, 4.5, 0.5), 0.03, Vector3(nx2, base + 0.85, gz + 0.72))
+	# recessed portal: blue arch + marble arch + muqarnas tiers
 	k.style(TILE_BLUE, 0.3, 0.1)
-	k.extrude(Kit.arch_poly(gw - 1.2, gh - 2.0, 0.6, 14), 0.08, Vector3(0, base, gz + 0.62))
+	k.extrude(Kit.arch_poly(gw - 1.2, gh - 2.0, 0.6, 14), 0.08, Vector3(0, base, gz + 0.72))
 	k.style(MARBLE, 0.4)
-	k.extrude(Kit.arch_poly(gw - 2.4, gh - 3.2, 0.6, 14), 0.08, Vector3(0, base, gz + 0.66))
-	for t in 4:
-		k.style(STONE.lightened(0.08 * t), 0.6)
-		k.box(Vector3(gw - 3.0 - t * 0.9, 0.35, 0.5 + t * 0.15), Vector3(0, base + gh - 4.4 - t * 0.4, gz + 0.55))
-	# double doors: arched, wood with gold studs + star plates
-	var dw := 3.6
-	var dh := 6.0
+	k.extrude(Kit.arch_poly(gw - 2.4, gh - 3.2, 0.6, 14), 0.08, Vector3(0, base, gz + 0.76))
+	for t in 5:
+		k.style(STONE.lightened(0.07 * t), 0.6)
+		k.box(Vector3(gw - 3.0 - t * 0.85, 0.32, 0.55 + t * 0.14), Vector3(0, base + gh - 4.6 - t * 0.38, gz + 0.62))
+	# doors: wood, gold studs, star plates, ring handles
+	var dw := 3.8
+	var dh := 6.4
 	k.style(WOOD_D, 0.7)
-	k.extrude(Kit.arch_poly(dw + 0.5, dh + 0.35, 0.5), 0.12, Vector3(0, base, gz + 0.7))
+	k.extrude(Kit.arch_poly(dw + 0.5, dh + 0.35, 0.5), 0.12, Vector3(0, base, gz + 0.8))
 	k.style(WOOD, 0.65)
-	k.extrude(Kit.arch_poly(dw, dh, 0.5), 0.14, Vector3(0, base, gz + 0.74))
+	k.extrude(Kit.arch_poly(dw, dh, 0.5), 0.14, Vector3(0, base, gz + 0.84))
 	k.style(WOOD_D, 0.7)
-	k.box(Vector3(0.08, dh - 0.6, 0.2), Vector3(0, base + (dh - 0.6) * 0.5, gz + 0.82))
+	k.box(Vector3(0.08, dh - 0.6, 0.2), Vector3(0, base + (dh - 0.6) * 0.5, gz + 0.92))
 	for sx in [-1.0, 1.0]:
 		for row in 3:
 			k.style(GOLD, 0.3, 0.9)
-			k.extrude(Kit.star_poly(0.42, 0.2, 8), 0.04, Vector3(sx * dw * 0.25, base + 1.2 + row * 1.6, gz + 0.88))
-			k.style(WOOD_D, 0.7)
-			k.extrude(Kit.star_poly(0.2, 0.1, 8), 0.02, Vector3(sx * dw * 0.25, base + 1.2 + row * 1.6, gz + 0.92))
+			k.extrude(Kit.star_poly(0.44, 0.2, 8), 0.04, Vector3(sx * dw * 0.25, base + 1.3 + row * 1.7, gz + 0.98))
 		for row in 8:
 			for col in 3:
 				k.style(GOLD, 0.3, 0.9)
-				k.box(Vector3(0.07, 0.07, 0.05), Vector3(sx * (0.3 + col * 0.5), base + 0.5 + row * 0.62, gz + 0.9))
-		# bronze ring handles
+				k.box(Vector3(0.07, 0.07, 0.05), Vector3(sx * (0.3 + col * 0.55), base + 0.5 + row * 0.66, gz + 1.0))
 		k.style(GOLD, 0.3, 0.9)
-		k.cyl(0.14, 0.04, Vector3(sx * 0.3, base + 2.6, gz + 0.92), 10, true, false, Basis(Vector3.RIGHT, PI * 0.5))
-	# lanterns either side of the gate (emissive at night)
+		k.cyl(0.15, 0.04, Vector3(sx * 0.32, base + 2.7, gz + 1.02), 10, true, false, Basis(Vector3.RIGHT, PI * 0.5))
+	# portal lanterns
 	for sx in [-1.0, 1.0]:
-		var lp := Vector3(sx * (gw * 0.5 - 0.1), base + 4.2, gz + 0.8)
+		var lp := Vector3(sx * (gw * 0.5 - 0.1), base + 4.6, gz + 0.9)
 		k.style(IRON, 0.5, 0.6)
 		k.box(Vector3(0.1, 0.1, 0.6), lp + Vector3(0, 0.6, -0.2))
 		k.style(Color(1.0, 0.82, 0.5), 0.4, 0.0, 1.6)
 		k.ngon_prism(0.22, 6, 0.6, lp + Vector3(0, -0.1, 0.1))
 		k.style(IRON, 0.5, 0.6)
 		k.cone(0.3, 0.0, 0.35, lp + Vector3(0, 0.5, 0.1), 6)
-	# --- ablution fountain under a small domed kiosk
+	# --- ablution fountain kiosk
 	var fc := Vector3(0, base + 0.12, (cz0 + cz1) * 0.5)
 	k.style(MARBLE, 0.35)
 	k.ngon_prism(2.6, 8, 0.7, fc, true)
@@ -206,34 +238,76 @@ func grand_mosque(o: Vector3, yaw: float, W: float, D: float) -> void:
 	for i in 8:
 		var a := TAU * i / 8.0
 		k.style(MARBLE, 0.4)
-		k.cyl(0.18, 3.6, fc + Vector3(cos(a) * 3.0, 1.8, sin(a) * 3.0), 8)
+		k.cyl(0.18, 3.8, fc + Vector3(cos(a) * 3.0, 1.9, sin(a) * 3.0), 8)
+		var a2 := TAU * (i + 0.5) / 8.0
+		k.style(MARBLE, 0.5)
+		k.extrude(Kit.arch_poly(1.6, 2.4, 0.4), 0.1, fc + Vector3(cos(a2) * 3.0, 1.2, sin(a2) * 3.0), Basis(Vector3.UP, -a2 - PI * 0.5))
 	k.style(SAND, 0.8)
-	k.ngon_prism(3.4, 8, 0.6, fc + Vector3(0, 3.6, 0))
-	k.style(DOME_GREEN, 0.35, 0.35)
-	k.dome(3.0, fc + Vector3(0, 4.2, 0), 16, 7, 0.3)
-	_finial(k, fc + Vector3(0, 4.2 + 3.4, 0), 0.6)
-	# palms + planters in the courtyard
+	k.ngon_prism(3.5, 8, 0.6, fc + Vector3(0, 3.8, 0))
+	k.style(DOME_GREEN, 0.32, 0.4)
+	k.dome(3.1, fc + Vector3(0, 4.4, 0), 16, 7, 0.3)
+	_crescent_finial(k, fc + Vector3(0, 4.4 + 3.5, 0), 0.7)
+	# palms in the courtyard
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			var pp := fc + Vector3(sx * W * 0.25, 0, sz * cd * 0.25)
 			k.style(STONE, 0.8)
 			k.box(Vector3(1.6, 0.6, 1.6), pp + Vector3(0, 0.3, 0))
 			_palm(k, pp + Vector3(0, 0.6, 0), 6.5)
-	# --- minaret (front-right corner): square base, octagonal shaft,
-	# three balconies on corbels with railings, pavilion + onion cap
-	var mp := Vector3(W * 0.5 - 2.5, base, D * 0.5 - 2.5)
-	_minaret(k, mp)
-	# second, shorter minaret on the front-left for symmetry of the skyline
-	_minaret(k, Vector3(-W * 0.5 + 2.5, base, D * 0.5 - 2.5), 0.82)
-	# name panel above the gate (gold on blue) — text as Label3D
+	# --- twin pencil minarets flanking the hall (Muhammad-Ali style)
+	_pencil_minaret(k, Vector3((W - 1.0) * 0.5 - 1.6, base, hall_z - hall_d * 0.5 + 1.6), 1.0, LEAD)
+	_pencil_minaret(k, Vector3(-(W - 1.0) * 0.5 + 1.6, base, hall_z - hall_d * 0.5 + 1.6), 1.0, LEAD)
+	# name panel above the portal
 	k.style(NAVY, 0.4)
-	k.box(Vector3(gw - 1.0, 1.2, 0.12), Vector3(0, base + gh - 1.0, gz + 0.68))
+	k.box(Vector3(gw - 1.0, 1.3, 0.12), Vector3(0, base + gh - 1.1, gz + 0.78))
 	k.style(GOLD, 0.3, 0.9)
-	k.box(Vector3(gw - 0.8, 0.08, 0.14), Vector3(0, base + gh - 0.36, gz + 0.68))
-	k.box(Vector3(gw - 0.8, 0.08, 0.14), Vector3(0, base + gh - 1.64, gz + 0.68))
-	var lbl: RefCounted = C._label("مسجد النور الكبير", o + Basis(Vector3.UP, yaw) * Vector3(0, base + gh - 1.0, gz + 0.76), 120, Color(0.98, 0.85, 0.45), yaw, false, 220.0)
+	k.box(Vector3(gw - 0.8, 0.08, 0.14), Vector3(0, base + gh - 0.42, gz + 0.78))
+	k.box(Vector3(gw - 0.8, 0.08, 0.14), Vector3(0, base + gh - 1.78, gz + 0.78))
+	var lbl: RefCounted = C._label("مسجد النور الكبير", o + Basis(Vector3.UP, yaw) * Vector3(0, base + gh - 1.1, gz + 0.86), 120, Color(0.98, 0.85, 0.45), yaw, false, 220.0)
 	lbl.outline_size = 0
 	finish(k, "GrandMosque")
+
+func _crescent_finial(k: Kit, p: Vector3, s: float) -> void:
+	k.style(GOLD, 0.3, 0.9)
+	k.cyl(0.06 * s, 1.1 * s, p + Vector3(0, 0.45 * s, 0), 6)
+	k.sphere(0.16 * s, p + Vector3(0, 1.0 * s, 0), 8)
+	k.extrude(Kit.crescent_poly(0.55 * s), 0.1 * s, p + Vector3(0, 1.55 * s, 0))
+
+func _pencil_minaret(k: Kit, p: Vector3, s: float, lead: Color) -> void:
+	# square base with stone bands
+	k.style(SAND, 0.85)
+	k.box(Vector3(3.6, 8.0, 3.6) * s, p + Vector3(0, 4.0 * s, 0), Basis(), true)
+	k.style(STONE, 0.75)
+	for yy in [2.6, 5.2, 7.8]:
+		k.box(Vector3(3.9, 0.3, 3.9) * s, p + Vector3(0, yy * s, 0))
+	# octagonal transition
+	k.style(SAND, 0.85)
+	k.cone(2.4 * s, 1.35 * s, 2.2 * s, p + Vector3(0, 9.1 * s, 0), 8)
+	# slender shaft
+	k.style(SAND.lightened(0.04), 0.8)
+	k.cyl(1.15 * s, 12.0 * s, p + Vector3(0, 16.2 * s, 0), 12)
+	# two balconies with corbels + railings
+	for b in 2:
+		var by := (21.6 + b * 5.4) * s
+		k.style(STONE, 0.7)
+		k.cone(1.2 * s, 1.85 * s, 1.1 * s, p + Vector3(0, by - 0.55 * s, 0), 12)
+		k.style(MARBLE, 0.45)
+		k.cyl(1.85 * s, 0.28 * s, p + Vector3(0, by + 0.14 * s, 0), 12)
+		for i in 12:
+			var a := TAU * i / 12.0
+			k.style(STONE, 0.7)
+			k.cyl(0.06 * s, 0.85 * s, p + Vector3(cos(a) * 1.65 * s, by + 0.7 * s, sin(a) * 1.65 * s), 6)
+		k.style(STONE, 0.7)
+		k.cyl(1.68 * s, 0.1 * s, p + Vector3(0, by + 1.12 * s, 0), 12, false)
+		if b == 0:
+			k.style(SAND.lightened(0.04), 0.8)
+			k.cyl(1.0 * s, 5.4 * s, p + Vector3(0, by + 2.85 * s, 0), 12)
+	# upper shaft + lead cap + crescent
+	k.style(SAND.lightened(0.04), 0.8)
+	k.cyl(0.85 * s, 2.6 * s, p + Vector3(0, (27.0 + 1.3) * s, 0), 10)
+	k.style(lead, 0.5, 0.6)
+	k.cone(1.25 * s, 0.02 * s, 4.6 * s, p + Vector3(0, (28.3 + 2.3) * s, 0), 12)
+	_crescent_finial(k, p + Vector3(0, (30.6 + 0.3) * s, 0), 0.85 * s)
 
 func _minaret(k: Kit, p: Vector3, s := 1.0) -> void:
 	k.style(SAND, 0.85)
