@@ -1766,12 +1766,66 @@ func _hawari(b: Array) -> void:
 
 func _zawya(p: Vector3, yaw: float) -> void:
 	var rot := Basis(Vector3.UP, yaw)
-	var sz := put_solid("zawya", p, yaw, 600.0)
-	var mp := p + rot * Vector3(sz.x * 0.5 + 1.5, 0, 0)
+	var k := Kit.new()
+	# v65: flat green Sketchfab GLB retired -> code-built neighborhood zawya:
+	# two-course sandstone walls, arched windows, portal door, drum + rounded dome
+	var W := 10.0
+	var D := 9.0
+	var H := 4.6
+	var sz := Vector3(W, H + 0.5, D)
+	k.style(Color(0.6, 0.52, 0.42), 0.9)
+	k.box(Vector3(W + 0.8, 0.5, D + 0.8), p + rot * Vector3(0, 0.25, 0), rot, true)
+	k.style(Color(0.82, 0.74, 0.6), 0.9)
+	k.box(Vector3(W, H, D), p + rot * Vector3(0, 0.5 + H * 0.5, 0), rot, true)
+	k.style(Color(0.72, 0.62, 0.5), 0.9)
+	for q in 3:
+		k.box(Vector3(W + 0.12, 0.28, D + 0.12), p + rot * Vector3(0, 1.3 + q * 1.15, 0), rot)
+	# parapet
+	k.style(Color(0.72, 0.62, 0.5), 0.9)
+	k.box(Vector3(W + 0.3, 0.45, D + 0.3), p + rot * Vector3(0, 0.5 + H + 0.2, 0), rot, true)
+	# arched windows: white frame, dark green panel, half-round arch disc
+	var place_win := func(lp: Vector3, wyaw: float) -> void:
+		var wb := rot * Basis(Vector3.UP, wyaw)
+		var wp := p + rot * lp
+		k.style(WHITE, 0.6)
+		k.box(Vector3(1.15, 2.3, 0.09), wp + wb * Vector3(0, 2.15, 0), wb)
+		k.style(Color(0.1, 0.3, 0.25), 0.4, 0.3)
+		k.box(Vector3(0.85, 1.7, 0.12), wp + wb * Vector3(0, 2.0, 0), wb)
+		k.cyl(0.425, 0.12, wp + wb * Vector3(0, 2.8, 0), 12, true, false, wb * Basis(Vector3.RIGHT, PI * 0.5))
+	for s in [-1.0, 1.0]:
+		place_win.call(Vector3(s * W * 0.5, 0, -2.2), s * PI * 0.5)
+		place_win.call(Vector3(s * W * 0.5, 0, 2.2), s * PI * 0.5)
+		place_win.call(Vector3(s * 2.3, 0, D * 0.5), 0.0)
+	# entrance portal: proud white frame + dark double door + arch + steps
+	var db := rot
+	var dp2 := p + rot * Vector3(0, 0, D * 0.5)
+	k.style(WHITE, 0.6)
+	k.box(Vector3(2.7, 3.6, 0.3), dp2 + db * Vector3(0, 1.8, 0.08), db, true)
+	k.style(Color(0.12, 0.3, 0.22), 0.5, 0.3)
+	k.box(Vector3(1.9, 2.7, 0.34), dp2 + db * Vector3(0, 1.35, 0.1), db)
+	k.style(WHITE, 0.6)
+	k.cyl(0.95, 0.3, dp2 + db * Vector3(0, 2.7, 0.12), 14, true, false, db * Basis(Vector3.RIGHT, PI * 0.5))
+	k.style(Color(0.85, 0.7, 0.2), 0.4, 0.5)
+	for q in 4:
+		k.cyl(0.06, 0.06, dp2 + db * Vector3(-0.7 + q * 0.46, 1.35, 0.28), 8, true, false, db * Basis(Vector3.RIGHT, PI * 0.5))
+	k.style(Color(0.6, 0.52, 0.42), 0.9)
+	k.box(Vector3(3.4, 0.18, 1.2), dp2 + db * Vector3(0, 0.09, 0.7), db, true)
+	# drum + rounded dome over the mihrab side
+	var dc := p + rot * Vector3(0, 0, -1.0)
+	k.style(WHITE, 0.5)
+	k.cyl(2.3, 1.5, dc + Vector3(0, 0.5 + H + 0.75, 0), 16, true, true)
+	k.style(Color(0.72, 0.62, 0.5), 0.8)
+	k.cyl(2.45, 0.25, dc + Vector3(0, 0.5 + H + 0.12, 0), 16, true, true)
+	k.style(Color(0.1, 0.42, 0.28), 0.45, 0.3)
+	k.dome(2.3, dc + Vector3(0, 0.5 + H + 1.5, 0), 16, 8, 0.3)
+	k.style(Color(0.85, 0.7, 0.2), 0.35, 0.6)
+	k.cyl(0.07, 0.9, dc + Vector3(0, 0.5 + H + 3.6, 0), 8)
+	k.sphere(0.14, dc + Vector3(0, 0.5 + H + 4.1, 0))
+	C._col_box(Vector3(W, H + 0.5, D), p + rot * Vector3(0, (H + 0.5) * 0.5, 0), yaw)
+	var mp := p + rot * Vector3(W * 0.5 + 1.5, 0, 0)
 	put("minaret_v2", mp, yaw, 700.0, Color(1.0, 0.95, 0.9))
 	var msz := size_of("minaret_v2")
 	C._col_box(Vector3(msz.x * 0.8, msz.y, msz.z * 0.8), mp + Vector3(0, msz.y * 0.5, 0))
-	var k := Kit.new()
 	# loudspeakers on top of the minaret
 	k.style(Color(0.85, 0.85, 0.82), 0.4, 0.5)
 	for q in 4:
