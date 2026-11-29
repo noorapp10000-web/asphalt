@@ -2016,7 +2016,9 @@ func _rig_camera(target: Car, xf: Transform3D, dt: float) -> void:
 			cam.rotate_object_local(Vector3.UP, float(target.profile.get("view_yaw", 0.0)))
 			cam.rotate_object_local(Vector3.RIGHT, float(target.profile.get("view_pitch", 0.035)))
 			cam.fov = float(target.profile.get("view_fov", 76.0))
-			cam.near = 0.025
+			# v60: clip the chest/shoulders right under the chin -- the road
+			# must be visible, not the driver's own clothes
+			cam.near = 0.12
 		4:
 			# top-down parking view: constant height, turns with the car
 			var back := Vector3(sin(_cam_yaw_s), 0, cos(_cam_yaw_s))
@@ -4832,6 +4834,11 @@ func _update_driver_body() -> void:
 		var hb := sk.find_bone("Head")
 		if hb >= 0:
 			sk.set_bone_pose_scale(hb, Vector3.ONE * 0.001)
+		# v60: the neck and shirt collar still filled the bottom of the
+		# cockpit view -- fold the neck away with the head
+		var nb := sk.find_bone("Neck")
+		if nb >= 0:
+			sk.set_bone_pose_scale(nb, Vector3.ONE * 0.001)
 		# v46: from the driver's eyes only the arms belong in shot -- fold the
 		# legs away (the lap filled the bottom of the cockpit view)
 		if not player.is_bike:
