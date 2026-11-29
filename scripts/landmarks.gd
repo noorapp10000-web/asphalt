@@ -140,7 +140,7 @@ func grand_mosque(o: Vector3, yaw: float, W: float, D: float) -> void:
 		_finial(k, p + Vector3(0, 1.6 + dr * 0.45 * 0.9 + 0.4, 0), 0.5)
 	# main dome: fuller onion + gold ribs + crescent finial
 	k.style(DOME_GREEN, 0.32, 0.4)
-	k.dome(dr + 0.3, Vector3(0, dy + 5.8, hall_z), 32, 12, 0.12, 1.12)
+	k.dome(dr + 0.3, Vector3(0, dy + 5.8, hall_z), 32, 14, 0.30, 1.05)
 	_crescent_finial(k, Vector3(0, dy + 5.8 + (dr + 0.3) * 1.12, hall_z), 1.6)
 	# corner domes + eaves domes along the roofline
 	for sx in [-1.0, 1.0]:

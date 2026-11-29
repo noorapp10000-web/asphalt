@@ -126,8 +126,11 @@ func run() -> void:
 		quit(1)
 		return
 	city.set_meta("bake_state", city.bake_state())
-	var cm := _compress_meshes(city)
-	print("BAKE compressed_meshes=", cm[1])
+	if "--no-compress" in OS.get_cmdline_user_args():
+		print("BAKE no-compress: audit bake, skipping 16-bit compression")
+	else:
+		var cm := _compress_meshes(city)
+		print("BAKE compressed_meshes=", cm[1])
 	var owned := _own(city, city)
 	var ps := PackedScene.new()
 	var err := ps.pack(city)
@@ -136,7 +139,10 @@ func run() -> void:
 		quit(1)
 		return
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://assets/city"))
-	err = ResourceSaver.save(ps, OUT, ResourceSaver.FLAG_COMPRESS)
+	var save_flags := ResourceSaver.FLAG_COMPRESS
+	if "--no-compress" in OS.get_cmdline_user_args():
+		save_flags = ResourceSaver.FLAG_NONE
+	err = ResourceSaver.save(ps, OUT, save_flags)
 	if err != OK:
 		push_error("save failed %d" % err)
 		quit(1)

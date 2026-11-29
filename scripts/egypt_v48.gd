@@ -62,7 +62,7 @@ const PAINTS := [Color(1, 1, 1), Color(1.0, 0.93, 0.8), Color(1.0, 0.84, 0.76), 
 ##   yaw_fix turns the facade to +Z; y_offset (after scale) moves the base.
 const SPEC := {
 	"mosque_grand": ["h", 52.0, 0.0, 0.0], "mosque_dahab": ["h", 17.0, 0.0, 0.0],
-	"minaret_v2": ["h", 24.0, 0.0, 0.0], "zawya": ["h", 8.0, 0.0, 0.0],
+	"minaret_v2": ["h", 11.5, 0.0, 0.0], "zawya": ["h", 8.0, 0.0, 0.0],
 	"police_station": ["h", 13.0, 0.0, 0.0], "guard_booth": ["s", 1.0, 0.0, 0.0],
 	"police_car": ["s", 0.95, 0.0, 0.0], "hospital": ["h", 21.0, 0.0, 0.0],
 	"church": ["h", 24.0, 0.0, 0.0], "fire_station": ["s", 1.2, 0.0, 0.0],
@@ -1357,6 +1357,40 @@ func _lm_dahab() -> void:
 	for s in 4:
 		k.box(Vector3(10.0, 0.25 * (s + 1), 0.6), mp + rot * Vector3(0, 0.125 * (s + 1), sz.z * 0.5 + 4.0 + (3 - s) * 0.6), rot, true)
 	_compound(k, o - Vector3(0, float(b[2]), 0), yaw, hx - 0.6, hz - 0.6, 2.6, Color(0.72, 0.62, 0.48), Color(0.5, 0.4, 0.3), 8.0)
+	# sahn treatment: two-tone paved courtyard, palms along the walls,
+	# central ablution fountain (mida'a) — the real mosque's courtyard is
+	# paved and planted, not an empty asphalt plot.
+	var cw := (hx - 0.6) * 2.0 - 3.0
+	var cd := (hz - 0.6) * 2.0 - 3.0
+	var tile := 3.0
+	var nx2 := int(cw / tile)
+	var nz2 := int(cd / tile)
+	for ix in nx2:
+		for iz in nz2:
+			var light2 := (ix + iz) % 2 == 0
+			k.style(Color(0.78, 0.74, 0.66) if light2 else Color(0.62, 0.55, 0.45), 0.55)
+			k.box(Vector3(tile - 0.04, 0.06, tile - 0.04), o + rot * Vector3(-cw * 0.5 + (ix + 0.5) * cw / nx2, 0.10, -cd * 0.5 + (iz + 0.5) * cd / nz2), rot)
+	# mida'a fountain: octagonal basin + columns + small dome
+	var fp := mp + rot * Vector3(10.0, 0, 18.0)
+	k.style(Color(0.72, 0.66, 0.58), 0.4)
+	k.ngon_prism(3.4, 8, 1.0, fp + Vector3(0, 0.5, 0))
+	k.style(Color(0.35, 0.55, 0.6), 0.15, 0.5)
+	k.cyl(2.6, 0.25, fp + Vector3(0, 1.0, 0), 12)
+	for i in 8:
+		var a2 := TAU * i / 8.0
+		k.style(Color(0.72, 0.66, 0.58), 0.5)
+		k.cyl(0.16, 2.8, fp + Vector3(cos(a2) * 2.6, 2.4, sin(a2) * 2.6), 8)
+	k.style(Color(0.62, 0.55, 0.45), 0.5)
+	k.cyl(3.1, 0.3, fp + Vector3(0, 3.9, 0), 12)
+	k.style(DGREEN, 0.35, 0.4)
+	k.dome(2.9, fp + Vector3(0, 4.05, 0), 16, 8, 0.3)
+	# palms ringing the sahn
+	for i in 10:
+		var a3 := TAU * i / 10.0 + 0.31
+		var pp2 := o + rot * Vector3(cos(a3) * (cw * 0.5 - 2.5), 0.12, sin(a3) * (cd * 0.5 - 2.5))
+		if (pp2 - mp).length() < sz.x * 0.5 + 5.0 or (pp2 - fp).length() < 5.5:
+			continue
+		put("palm_arabic", pp2, rng.randf() * TAU, 90.0)
 	C.v18.light_box(k, o + rot * Vector3(0, 4.2, hz - 0.6), rot, 10.0, 1.2, Color(0.35, 0.25, 0.15), WHITE, "مسجد محمد بك أبو الدهب", "أثر رقم ٩٨", 0.25, 0.6)
 	k.instance(C, C._col, "V48DahabMosque", 0.0, true)
 	C.details.place("مسجد أبو الدهب", "Abu El-Dahab Mosque", Vector3(o.x, 0, o.z), "mosque")

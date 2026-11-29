@@ -148,7 +148,7 @@ func dome(r: float, pos: Vector3, seg := 20, rings := 8, onion := 0.0, height :=
 		var yy := sin(a) * r * height
 		if onion > 0.0:
 			yy = (t + onion * 0.25 * t * t) * r * height * 1.1
-			rr = r * (1.0 + onion * sin(t * PI * 0.8)) * pow(1.0 - t, 0.75 + onion * 0.4)
+			rr = r * (1.0 + onion * sin(t * PI * 0.8)) * pow(1.0 - t, 0.55 + onion * 0.35)
 		prof.append(Vector2(maxf(rr, 0.0), yy))
 	prof[prof.size() - 1] = Vector2(0, (prof[prof.size() - 1] as Vector2).y)
 	lathe(prof, pos, seg)
