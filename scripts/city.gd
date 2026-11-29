@@ -74,6 +74,7 @@ var _rng := RandomNumberGenerator.new()
 var _mission_props: Array[Node] = []
 var _lot_floor: MeshInstance3D
 var _col: StaticBody3D
+var _col_bump: StaticBody3D
 var _noise_a: NoiseTexture2D
 var _noise_b: NoiseTexture2D
 var _noise_n: NoiseTexture2D
@@ -109,6 +110,10 @@ func _ready() -> void:
 	_col = StaticBody3D.new()
 	_col.name = "Colliders"
 	add_child(_col)
+	_col_bump = StaticBody3D.new()
+	_col_bump.name = "BumpColliders"
+	_col_bump.set_meta("bump", true)   # car.gd reads this for the jolt
+	add_child(_col_bump)
 	details = DetailsScript.new()
 	details.setup(self)
 	landmarks = LandmarksScript.new()
@@ -1388,8 +1393,9 @@ func _build_speed_bumps() -> void:
 func _bump(p: Vector3, along: Vector3, half: float) -> void:
 	var across := along.cross(Vector3.UP)
 	var b := Basis.looking_at(across, Vector3.UP) * Basis(Vector3.RIGHT, PI * 0.5)
-	var R := 2.2
-	var c := p - Vector3(0, R - 0.09, 0)
+	# v57: Cairo-real profile -- 13cm tall, ~1.0m wide, harsh when taken fast
+	var R := 0.7
+	var c := p - Vector3(0, R - 0.13, 0)
 	_batch("bump", _cyl_mesh(R, R, half * 2.0 - 0.6, 32), mats.bump, Transform3D(b, c), 160.0, false)
 	var cs := CollisionShape3D.new()
 	var shp := CylinderShape3D.new()
@@ -1397,7 +1403,7 @@ func _bump(p: Vector3, along: Vector3, half: float) -> void:
 	shp.height = half * 2.0 - 0.6
 	cs.shape = shp
 	cs.transform = Transform3D(b, c)
-	_col.add_child(cs)
+	_col_bump.add_child(cs)
 	for s in [-1.0, 1.0]:
 		var sp: Vector3 = p + along * s * 22.0 - across * s * (half + 0.6) + Vector3(0, CURB_H, 0)
 		_warning_sign(sp, _yaw_of(along * s), "مطب")

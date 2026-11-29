@@ -35,6 +35,7 @@ var speed_kmh := 0.0
 var forward_speed := 0.0
 var fuel := 100.0
 var damage := 0.0
+var _bump_cool := [0.0, 0.0]   # front / rear axle jolt cooldowns
 var lights_on := false
 var engine_on := true
 var grip_mult := 1.0
@@ -1132,16 +1133,14 @@ func _build_fx(sz: Vector3, cfg: Dictionary) -> void:
 		return
 	# v57: the exhaust uses a soft radial-gradient quad (no sphere facets)
 	exhaust_smoke = null
-	var sm := SphereMesh.new()
-	sm.radius = 0.35
-	sm.height = 0.7
-	sm.radial_segments = 8
-	sm.rings = 4
+	var sm := QuadMesh.new()
+	sm.size = Vector2(0.7, 0.7)
 	var smat := StandardMaterial3D.new()
 	smat.albedo_color = Color(0.85, 0.85, 0.85, 0.22)
 	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	smat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	smat.albedo_texture = _puff_texture()
 	sm.material = smat
 	for k in 2:
 		var p := CPUParticles3D.new()
@@ -1155,8 +1154,8 @@ func _build_fx(sz: Vector3, cfg: Dictionary) -> void:
 		p.initial_velocity_min = 0.6
 		p.initial_velocity_max = 1.8
 		p.gravity = Vector3(0, 0.4, 0)
-		p.scale_amount_min = 0.6
-		p.scale_amount_max = 2.2
+		p.scale_amount_min = 0.5
+		p.scale_amount_max = 1.6
 		smoke.append(p)
 		add_child(p)
 	engine_smoke = CPUParticles3D.new()
@@ -1523,6 +1522,26 @@ func _physics_process(dt: float) -> void:
 	if _blink_t > 0.38:
 		_blink_t = 0.0
 		blink_on = not blink_on
+	# v57: Cairo bump feel -- the suspension alone swallows a 13cm bump, so a
+	# wheel touching a bump-tagged body kicks the chassis: sharp jolt, worse
+	# with speed, scrape damage when taken recklessly fast
+	for k in 2:
+		_bump_cool[k] = maxf(0.0, _bump_cool[k] - dt)
+	for w in wheels:
+		var k := 0 if w.use_as_steering else 1
+		if _bump_cool[k] > 0.0 or not w.is_in_contact():
+			continue
+		var cb := w.get_contact_body()
+		if cb == null or not cb.has_meta("bump"):
+			continue
+		_bump_cool[k] = 0.45
+		if speed_kmh > 8.0:
+			var kick := clampf(speed_kmh * 0.045, 0.35, 2.4)
+			linear_velocity.y += kick * (1.0 if k == 0 else 0.85)
+			angular_velocity += global_transform.basis.x * kick * (0.35 if k == 0 else -0.3)
+			linear_velocity *= 0.985
+			if speed_kmh > 55.0 and is_player:
+				damage = minf(100.0, damage + (speed_kmh - 55.0) * 0.05)
 	if is_player:
 		var light_key := (1 if braking else 0) | (2 if lights_on else 0) | (4 if gear < 0 else 0) | (8 if blink_on else 0) | ((indicator + 2) << 4)
 		if light_key != _light_key:
