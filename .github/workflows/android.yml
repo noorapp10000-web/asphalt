@@ -39,10 +39,8 @@ jobs:
       - name: Import assets
         run: timeout 1500 ./Godot_v4.3-stable_linux.x86_64 --headless --path . --import || timeout 900 ./Godot_v4.3-stable_linux.x86_64 --headless --path . --import
 
-      - name: Bake city (regenerates assets/city/city_baked.scn; fails the build on verify errors)
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb > /dev/null
-          timeout 900 xvfb-run -a -s "-screen 0 960x540x24" env LIBGL_ALWAYS_SOFTWARE=1 ./Godot_v4.3-stable_linux.x86_64 --path . --rendering-driver opengl3 -s tools/bake_city.gd
+      # v66: city removed on the owner's orders (Nov 29) — nothing to bake until
+      # the world is rebuilt. The bake step returns with the new city.
 
       - name: Export APK
         run: |
