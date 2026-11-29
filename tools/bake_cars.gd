@@ -466,6 +466,64 @@ func _rebuild_surface(arr: Array, sel: PackedInt32Array) -> Array:
 	na[Mesh.ARRAY_INDEX] = ni
 	return na
 
+## v60: midpoint helper for the boundary subdivision below. Appends the
+## interpolated vertex to the soup and returns its index.
+func _ext_mid(ext: Dictionary, i0: int, i1: int) -> int:
+	var V: PackedVector3Array = ext.v
+	var idx := V.size()
+	V.append((V[i0] + V[i1]) * 0.5)
+	var HP: PackedVector3Array = ext.hp
+	HP.append((HP[i0] + HP[i1]) * 0.5)
+	var N: PackedVector3Array = ext.n
+	if not N.is_empty():
+		N.append(((N[i0] + N[i1]) * 0.5).normalized())
+	var UV: PackedVector2Array = ext.uv
+	if not UV.is_empty():
+		UV.append((UV[i0] + UV[i1]) * 0.5)
+	var C: PackedColorArray = ext.c
+	if not C.is_empty():
+		C.append((C[i0] + C[i1]) * 0.5)
+	return idx
+
+func _in_ko(p: Vector3, ko: Dictionary) -> bool:
+	if ko.is_empty():
+		return false
+	return p.x * float(ko.get("sx", 1.0)) > float(ko.get("x0", INF)) and p.y > float(ko.get("y0", INF)) and p.z > float(ko.get("z0", INF))
+
+## v60: assign one soup triangle to door or keep. Triangles fully inside the
+## region move to the door; fully outside stay; boundary-straddlers split at
+## edge midpoints (depth-limited, then centroid) so the cut edge follows the
+## region crisply -- no spikes on the door, no painted leftovers in the
+## doorway. `ko` keep-out corner: fully beyond x0*sx / y0 / z0 = stays.
+func _emit_region_tri(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32Array, i0: int, i1: int, i2: int, box: AABB, ko: Dictionary, depth: int) -> void:
+	var V: PackedVector3Array = ext.hp
+	if depth >= 4:
+		var c := (V[i0] + V[i1] + V[i2]) / 3.0
+		if box.has_point(c) and not _in_ko(c, ko):
+			din.append(i0); din.append(i1); din.append(i2)
+		else:
+			keep.append(i0); keep.append(i1); keep.append(i2)
+		return
+	var b0 := box.has_point(V[i0])
+	var b1 := box.has_point(V[i1])
+	var b2 := box.has_point(V[i2])
+	var k0 := _in_ko(V[i0], ko)
+	var k1 := _in_ko(V[i1], ko)
+	var k2 := _in_ko(V[i2], ko)
+	if b0 and b1 and b2 and not (k0 and k1 and k2):
+		din.append(i0); din.append(i1); din.append(i2)
+		return
+	if not b0 and not b1 and not b2:
+		keep.append(i0); keep.append(i1); keep.append(i2)
+		return
+	var m01 := _ext_mid(ext, i0, i1)
+	var m12 := _ext_mid(ext, i1, i2)
+	var m20 := _ext_mid(ext, i2, i0)
+	_emit_region_tri(ext, din, keep, i0, m01, m20, box, ko, depth + 1)
+	_emit_region_tri(ext, din, keep, m01, i1, m12, box, ko, depth + 1)
+	_emit_region_tri(ext, din, keep, m20, m12, i2, box, ko, depth + 1)
+	_emit_region_tri(ext, din, keep, m01, m12, m20, box, ko, depth + 1)
+
 ## v60: cut a REAL door out of a single-shell scan body (the Corolla source
 ## has no door sub-meshes, so there is nothing to hinge). Every triangle whose
 ## holder-space centroid lies inside `box` leaves its body mesh and joins a
@@ -494,23 +552,46 @@ func _split_by_region(mis: Array, space: Node3D, box: AABB, ko: Dictionary, labe
 			var V: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 			var I = arr[Mesh.ARRAY_INDEX]
 			var idxs: PackedInt32Array = I if I is PackedInt32Array and not (I as PackedInt32Array).is_empty() else PackedInt32Array(range(V.size()))
+			# vertex soup stays in MI-LOCAL space (so the rebuilt keep mesh drops
+			# straight back into mi and the door node inherits mi's transform);
+			# a parallel holder-space copy (hp) is what the region tests read.
+			var ext := {"v": PackedVector3Array(), "hp": PackedVector3Array(), "n": PackedVector3Array(), "uv": PackedVector2Array(), "c": PackedColorArray()}
+			# NOTE: a cast access like (ext.v as PackedVector3Array) is a TEMPORARY
+			# -- appending to it writes nothing. Bind to a var first (shared ref).
+			var ev: PackedVector3Array = ext.v
+			ev.append_array(V)
+			var eh: PackedVector3Array = ext.hp
+			eh.append_array(xf * V)
+			var SN = arr[Mesh.ARRAY_NORMAL]
+			if SN is PackedVector3Array and SN.size() == V.size():
+				var en: PackedVector3Array = ext.n
+				en.append_array(SN)
+			var SU = arr[Mesh.ARRAY_TEX_UV]
+			if SU is PackedVector2Array and SU.size() == V.size():
+				var eu: PackedVector2Array = ext.uv
+				eu.append_array(SU)
+			var SC = arr[Mesh.ARRAY_COLOR]
+			if SC is PackedColorArray and SC.size() == V.size():
+				var ec: PackedColorArray = ext.c
+				ec.append_array(SC)
 			var din := PackedInt32Array()
 			var keep := PackedInt32Array()
 			for t in range(0, idxs.size() - 2, 3):
-				var c: Vector3 = xf * ((V[idxs[t]] + V[idxs[t + 1]] + V[idxs[t + 2]]) / 3.0)
-				var inside := box.has_point(c)
-				if inside and not ko.is_empty():
-					if c.x * float(ko.get("sx", 1.0)) > float(ko.get("x0", INF)) and c.y > float(ko.get("y0", INF)) and c.z > float(ko.get("z0", INF)):
-						inside = false
-				if inside:
-					din.append(idxs[t]); din.append(idxs[t + 1]); din.append(idxs[t + 2])
-				else:
-					keep.append(idxs[t]); keep.append(idxs[t + 1]); keep.append(idxs[t + 2])
+				_emit_region_tri(ext, din, keep, idxs[t], idxs[t + 1], idxs[t + 2], box, ko, 0)
+			var arrx := []
+			arrx.resize(Mesh.ARRAY_MAX)
+			arrx[Mesh.ARRAY_VERTEX] = ext.v
+			if not (ext.n as PackedVector3Array).is_empty():
+				arrx[Mesh.ARRAY_NORMAL] = ext.n
+			if not (ext.uv as PackedVector2Array).is_empty():
+				arrx[Mesh.ARRAY_TEX_UV] = ext.uv
+			if not (ext.c as PackedColorArray).is_empty():
+				arrx[Mesh.ARRAY_COLOR] = ext.c
 			if not din.is_empty():
-				door_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _rebuild_surface(arr, din))
+				door_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _rebuild_surface(arrx, din))
 				door_mats.append(mi.get_active_material(s))
 			if not keep.is_empty():
-				keep_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _rebuild_surface(arr, keep))
+				keep_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _rebuild_surface(arrx, keep))
 				keep_mats.append(mi.get_active_material(s))
 		if door_mesh.get_surface_count() == 0:
 			continue
