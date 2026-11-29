@@ -44,6 +44,31 @@ func _ready() -> void:
 	var car: VehicleBody3D = (load("res://scripts/car.gd") as GDScript).new()
 	add_child(car)
 	car.setup(car_id, {"paint": 2}, false)
+	var wbox := AABB(Vector3(0.40, -0.05, 0.90), Vector3(2.2, 1.3, 1.35))
+	for mi in car.find_children("*", "MeshInstance3D", true, false):
+		var mm: Mesh = mi.mesh
+		if mm == null: continue
+		var xff: Transform3D = mi.get_global_transform()
+		for ss in mm.get_surface_count():
+			var arr := mm.surface_get_arrays(ss)
+			var V: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var hit := 0
+			for p in V:
+				if wbox.has_point(xff * p): hit += 1
+			if hit > 0:
+				print("WVERT ", car.get_path_to(mi), " surf=", ss, " verts=", hit, " vis=", mi.is_visible_in_tree())
+	for px in car.find_children("*", "MeshInstance3D", true, false):
+		if "roxy" in px.name:
+			print("PXY ", car.get_path_to(px), " vis=", px.visible, " b=", px.visibility_range_begin)
+	var hide_list := ["Model/Proxy"]
+	for a2 in OS.get_cmdline_user_args():
+		if a2.begins_with("--hide="):
+			for h in a2.substr(7).split(","): hide_list.append(h)
+	for pxn in hide_list:
+		var px: Node = car.get_node_or_null(pxn)
+		if px and px is Node3D:
+			(px as Node3D).visible = false
+			print("HID ", pxn)
 	car.freeze = true
 	var bb: AABB = car.body_aabb
 	var cp: Vector3 = car.cockpit_point
@@ -179,13 +204,50 @@ func _ready() -> void:
 		[look + Vector3(sx * 2.6, 0.9, 2.4), look],
 		[look + Vector3(sx * 1.7, 0.55, -1.6), look + Vector3(0, 0.1, 0)],
 		[look + Vector3(sx * 3.4, 1.3, -3.0), look],
+		[Vector3(sx * (bb.end.x + 1.15), 0.8, cp.z + 1.1), Vector3(sx * bb.end.x * 0.55, 0.42, cp.z + 0.1)],
+		[Vector3(sx * (bb.end.x + 0.85), 1.0, cp.z - 1.15), Vector3(sx * bb.end.x * 0.6, 0.55, cp.z + 0.35)],
 	]
+	var pixview := 3
+	for a0 in OS.get_cmdline_user_args():
+		if a0.begins_with("--pixview="):
+			pixview = int(a0.trim_prefix("--pixview="))
 	var i := 0
 	for v in views:
 		cam.position = v[0]
 		cam.look_at(v[1], Vector3.UP)
 		for k in 10: await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png("%s_%s_%d.png" % [out, stage, i])
+		if i == pixview:
+			var hits := []
+			var target := Vector2(782, 410)
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--pix="):
+					var pp: PackedStringArray = a.trim_prefix("--pix=").split(",")
+					target = Vector2(float(pp[0]), float(pp[1]))
+			for mi in car.find_children("*", "MeshInstance3D", true, false):
+				if not mi.visible: continue
+				var mm: Mesh = mi.mesh
+				if mm == null: continue
+				var xff: Transform3D = mi.get_global_transform()
+				for ss in mm.get_surface_count():
+					var arr := mm.surface_get_arrays(ss)
+					var V: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+					var I2 = arr[Mesh.ARRAY_INDEX]
+					var idxs: PackedInt32Array = I2 if I2 is PackedInt32Array and not (I2 as PackedInt32Array).is_empty() else PackedInt32Array(range(V.size()))
+					var fwd: Vector3 = -cam.global_transform.basis.z
+					for t in range(0, idxs.size() - 2, 3):
+						var c: Vector3 = xff * ((V[idxs[t]] + V[idxs[t+1]] + V[idxs[t+2]]) / 3.0)
+						if cam.is_position_behind(c): continue
+						var sp := cam.unproject_position(c)
+						if sp.distance_to(target) < 26.0:
+							var dep: float = (c - cam.global_position).dot(fwd)
+							hits.append([dep, car.get_path_to(mi), ss, t / 3, c, mm.surface_get_material(ss)])
+			if not hits.is_empty():
+				hits.sort_custom(func(a2, b2): return a2[0] < b2[0])
+				var d0: float = hits[0][0]
+				for h2 in hits:
+					if h2[0] > d0 + 0.06: break
+					print("PIX ", h2[1], " s", h2[2], " t", h2[3], " @", h2[4], " d=", snappedf(h2[0], 0.001), " mat=", (h2[5].albedo_color if h2[5] is StandardMaterial3D else h2[5]))
 		i += 1
 	print("SHOTS DONE ", out, " ", stage)
 	get_tree().quit()

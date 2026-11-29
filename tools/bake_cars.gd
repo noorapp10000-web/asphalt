@@ -537,17 +537,26 @@ func _emit_fan(ext: Dictionary, dst: PackedInt32Array, poly: Array) -> void:
 ## ON the six region planes, so the shut line is a dead-straight factory seam
 ## and vertex growth stays tiny. Door-side tris whose centroid lands in the
 ## keep-out corner (mirror sail) stay with the body.
-func _emit_region_tri_exact(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32Array, i0: int, i1: int, i2: int, box: AABB, ko: Dictionary) -> void:
+func _emit_region_tri_exact(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32Array, i0: int, i1: int, i2: int, box: AABB, ko: Dictionary, kbs: Array, vbs: Array = []) -> void:
 	var HP: PackedVector3Array = ext.hp
 	var p0: Vector3 = HP[i0]
 	var p1: Vector3 = HP[i1]
 	var p2: Vector3 = HP[i2]
+	# v62c void boxes: drop exposed liner fragments from BOTH door and body
+	# (they hang in the open wheel void and read as shards).
+	if not vbs.is_empty():
+		# strict containment: drop only islands fully inside the void box so
+		# boundary triangles never tear into clipped red spikes.
+		for vb2 in vbs:
+			var A2: AABB = vb2
+			if A2.has_point(p0) and A2.has_point(p1) and A2.has_point(p2):
+				return
 	var b0 := box.has_point(p0)
 	var b1 := box.has_point(p1)
 	var b2 := box.has_point(p2)
 	if b0 and b1 and b2:
 		var c := (p0 + p1 + p2) / 3.0
-		if _in_ko(c, ko):
+		if _in_ko(c, ko) or _in_kbs(c, kbs):
 			keep.append(i0); keep.append(i1); keep.append(i2)
 		else:
 			din.append(i0); din.append(i1); din.append(i2)
@@ -576,10 +585,113 @@ func _emit_region_tri_exact(ext: Dictionary, din: PackedInt32Array, keep: Packed
 		_emit_fan(ext, tmp, poly)
 		for t in range(0, tmp.size() - 2, 3):
 			var cc := (HP[tmp[t]] + HP[tmp[t + 1]] + HP[tmp[t + 2]]) / 3.0
-			if _in_ko(cc, ko):
+			if _in_ko(cc, ko) or _in_kbs(cc, kbs):
 				keep.append(tmp[t]); keep.append(tmp[t + 1]); keep.append(tmp[t + 2])
 			else:
 				din.append(tmp[t]); din.append(tmp[t + 1]); din.append(tmp[t + 2])
+
+
+## v62: duplicate a material once per bake with backface culling disabled, so
+## the cut shell's inner faces render as painted metal/trim, not voids.
+func _ds_mat(mat: Material, cache: Dictionary) -> Material:
+	if mat == null:
+		return null
+	if cache.has(mat):
+		return cache[mat]
+	var m2: Material = mat
+	if mat is StandardMaterial3D and (mat as StandardMaterial3D).cull_mode != BaseMaterial3D.CULL_DISABLED:
+		m2 = (mat as StandardMaterial3D).duplicate()
+		(m2 as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+	cache[mat] = m2
+	return m2
+
+## v62: one quad of the shut-face ribbon between seam verts a and b, appended
+## to the keep stream (body side). Faces outward (+x*side in holder space).
+func _emit_ribbon_quad(ext: Dictionary, keep: PackedInt32Array, a: int, b: int, off_l: Vector3, nrm_l: Vector3, off_h: Vector3, nrm_h: Vector3) -> void:
+	var V: PackedVector3Array = ext.v
+	var HP: PackedVector3Array = ext.hp
+	if HP[a].distance_squared_to(HP[b]) < 1e-8:
+		return
+	var N: PackedVector3Array = ext.n
+	var UV: PackedVector2Array = ext.uv
+	var C: PackedColorArray = ext.c
+	var i0 := V.size()
+	V.append(V[a]); V.append(V[b]); V.append(V[b] + off_l); V.append(V[a] + off_l)
+	HP.append(HP[a]); HP.append(HP[b]); HP.append(HP[b] + off_h); HP.append(HP[a] + off_h)
+	if not N.is_empty():
+		for q in 4: N.append(nrm_l)
+	if not UV.is_empty():
+		for q2 in 4: UV.append(Vector2.ZERO)
+	if not C.is_empty():
+		for q3 in 4: C.append(Color.WHITE)
+	var n: Vector3 = (HP[i0 + 1] - HP[i0]).cross(HP[i0 + 3] - HP[i0])
+	if n.dot(nrm_h) < 0.0:
+		keep.append_array(PackedInt32Array([i0, i0 + 3, i0 + 2, i0, i0 + 2, i0 + 1]))
+	else:
+		keep.append_array(PackedInt32Array([i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3]))
+
+## v62: weld a painted shut-face ribbon along the body's side of the cut, so
+## the open doorway shows a stamped-metal jamb instead of a black slit. The
+## door's own double-sided inner skin covers the door's edge, so only the
+## keep side gets the ribbon; it reaches inward (-x*side) from the seam.
+func _shut_ribbon(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32Array, xf: Transform3D, sx: float, depth: float = 0.035, rskip: Dictionary = {}) -> void:
+	if din.is_empty() or keep.is_empty():
+		return
+	var dset := {}
+	for t in range(0, din.size() - 2, 3):
+		for e2 in [[din[t], din[t + 1]], [din[t + 1], din[t + 2]], [din[t + 2], din[t]]]:
+			dset[str(mini(e2[0], e2[1])) + "_" + str(maxi(e2[0], e2[1]))] = true
+	var ecount := {}
+	var eedge := {}
+	for t in range(0, keep.size() - 2, 3):
+		for e2 in [[keep[t], keep[t + 1]], [keep[t + 1], keep[t + 2]], [keep[t + 2], keep[t]]]:
+			var k2 := str(mini(e2[0], e2[1])) + "_" + str(maxi(e2[0], e2[1]))
+			ecount[k2] = int(ecount.get(k2, 0)) + 1
+			eedge[k2] = e2
+	var adj := {}
+	for k2 in ecount.keys():
+		if int(ecount[k2]) != 1 or not dset.has(k2):
+			continue
+		var e3: Array = eedge[k2]
+		var a: int = mini(e3[0], e3[1])
+		var b: int = maxi(e3[0], e3[1])
+		if not adj.has(a): adj[a] = []
+		if not adj.has(b): adj[b] = []
+		(adj[a] as Array).append(b)
+		(adj[b] as Array).append(a)
+	if adj.is_empty():
+		return
+	var quads_before := keep.size()
+	var off_h := Vector3(-sx * depth, 0.0, 0.0)
+	var off_l: Vector3 = xf.basis.inverse() * off_h
+	var nrm_h := Vector3(sx, 0.0, 0.0)
+	var nrm_l: Vector3 = (xf.basis.inverse() * nrm_h).normalized()
+	var visited := {}
+	for start in adj.keys():
+		var cur: int = start
+		while true:
+			var nx := -1
+			for nb in (adj[cur] as Array):
+				var ek2 := str(mini(cur, nb)) + "_" + str(maxi(cur, nb))
+				if not visited.has(ek2):
+					visited[ek2] = true
+					nx = nb
+					break
+			if nx == -1:
+				break
+			if not rskip.is_empty():
+				var HP: PackedVector3Array = ext.hp
+				var rm: Vector3 = (HP[cur] + HP[nx]) * 0.5
+				var rdir: Vector3 = (HP[nx] - HP[cur]).normalized()
+				var rvert_ok := true
+				if bool(rskip.get("vert_only", false)) and absf(rdir.y) < 0.35:
+					rvert_ok = false
+				if rvert_ok and rm.z >= float(rskip.get("z0", 1.0e9)) and rm.z <= float(rskip.get("z1", -1.0e9)) and rm.y <= float(rskip.get("y1", -1.0e9)):
+					cur = nx
+					continue
+			_emit_ribbon_quad(ext, keep, cur, nx, off_l, nrm_l, off_h, nrm_h)
+			cur = nx
+	print("  v62 ribbon: ", (keep.size() - quads_before) / 3, " tris")
 
 
 ## v60: midpoint helper for the boundary subdivision below. Appends the
@@ -608,6 +720,12 @@ func _ext_mid(ext: Dictionary, i0: int, i1: int) -> int:
 	if not C.is_empty():
 		C.append((C[i0] + C[i1]) * 0.5)
 	return idx
+
+func _in_kbs(p: Vector3, kbs: Array) -> bool:
+	for kb in kbs:
+		if (kb as AABB).has_point(p):
+			return true
+	return false
 
 func _in_ko(p: Vector3, ko: Dictionary) -> bool:
 	if ko.is_empty():
@@ -655,7 +773,7 @@ func _emit_region_tri(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32A
 ## door IS the original geometry, in its original spot, on its real edge.
 ## `ko` is a keep-out corner for the mirror sail: a centroid beyond ALL of
 ## x0 (times sx) / y0 / z0 stays in the body, so the door mirror keeps working.
-func _split_by_region(mis: Array, space: Node3D, box: AABB, ko: Dictionary, label: String, max_depth: int = 5) -> Array:
+func _split_by_region(mis: Array, space: Node3D, box: AABB, ko: Dictionary, label: String, max_depth: int = 5, kbs: Array = [], rskip: Dictionary = {}, vbs: Array = []) -> Array:
 	var made := []
 	var count := 0
 	for mi_node in mis:
@@ -667,10 +785,13 @@ func _split_by_region(mis: Array, space: Node3D, box: AABB, ko: Dictionary, labe
 		var keep_mesh := ArrayMesh.new()
 		var door_mats := []
 		var keep_mats := []
+		var ds_cache: Dictionary = mi.get_meta("ds_cache", {})
+		if not mi.has_meta("ds_cache"):
+			mi.set_meta("ds_cache", ds_cache)
 		for s in mi.mesh.get_surface_count():
 			if mi.mesh.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
 				keep_mesh.add_surface_from_arrays(mi.mesh.surface_get_primitive_type(s), mi.mesh.surface_get_arrays(s))
-				keep_mats.append(mi.get_active_material(s))
+				keep_mats.append(_ds_mat(mi.get_active_material(s), ds_cache))
 				continue
 			var arr := mi.mesh.surface_get_arrays(s)
 			var V: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
@@ -701,7 +822,8 @@ func _split_by_region(mis: Array, space: Node3D, box: AABB, ko: Dictionary, labe
 			var din := PackedInt32Array()
 			var keep := PackedInt32Array()
 			for t in range(0, idxs.size() - 2, 3):
-				_emit_region_tri_exact(ext, din, keep, idxs[t], idxs[t + 1], idxs[t + 2], box, ko)
+				_emit_region_tri_exact(ext, din, keep, idxs[t], idxs[t + 1], idxs[t + 2], box, ko, kbs, vbs)
+			_shut_ribbon(ext, din, keep, xf, float(ko.get("sx", 1.0)), 0.035, rskip)
 			var arrx := []
 			arrx.resize(Mesh.ARRAY_MAX)
 			arrx[Mesh.ARRAY_VERTEX] = ext.v
@@ -713,10 +835,10 @@ func _split_by_region(mis: Array, space: Node3D, box: AABB, ko: Dictionary, labe
 				arrx[Mesh.ARRAY_COLOR] = ext.c
 			if not din.is_empty():
 				door_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _rebuild_surface(arrx, din))
-				door_mats.append(mi.get_active_material(s))
+				door_mats.append(_ds_mat(mi.get_active_material(s), ds_cache))
 			if not keep.is_empty():
 				keep_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _rebuild_surface(arrx, keep))
-				keep_mats.append(mi.get_active_material(s))
+				keep_mats.append(_ds_mat(mi.get_active_material(s), ds_cache))
 		if door_mesh.get_surface_count() == 0:
 			continue
 		for s2 in door_mesh.get_surface_count():
@@ -966,11 +1088,21 @@ func bake_car(id: String) -> void:
 		var rbox := AABB(Vector3(minf(x0, x1), float(rc.y0), float(rc.z0)), Vector3(absf(x1 - x0), float(rc.y1) - float(rc.y0), float(rc.z1) - float(rc.z0)))
 		var ko: Dictionary = (rc.get("keep_out", {}) as Dictionary).duplicate()
 		ko["sx"] = side
+		var kbs := []
+		for kb2 in rc.get("keep_boxes", []):
+			var bx0: float = float(kb2.x0) * side
+			var bx1: float = float(kb2.x1) * side
+			kbs.append(AABB(Vector3(minf(bx0, bx1), float(kb2.y0), float(kb2.z0)), Vector3(absf(bx1 - bx0), float(kb2.y1) - float(kb2.y0), float(kb2.z1) - float(kb2.z0))))
 		var from: Array = []
 		for mi in cat.body:
 			if _hit(_key(mi, raw), rc.get("cut_from", [])):
 				from.append(mi)
-		var made := _split_by_region(from, holder, rbox, ko, label, int(rc.get("depth", 5)))
+		var vbs := []
+		for vb in rc.get("void_boxes", []):
+			var vx0: float = float(vb.x0) * side
+			var vx1: float = float(vb.x1) * side
+			vbs.append(AABB(Vector3(minf(vx0, vx1), float(vb.y0), float(vb.z0)), Vector3(absf(vx1 - vx0), float(vb.y1) - float(vb.y0), float(vb.z1) - float(vb.z0))))
+		var made := _split_by_region(from, holder, rbox, ko, label, int(rc.get("depth", 5)), kbs, rc.get("ribbon_skip", {}), vbs)
 		if not made.is_empty():
 			cat[label] = made
 		print("v60 door_cut ", label, ": ", made.size(), " meshes moved (side ", side, ")")
@@ -1059,6 +1191,23 @@ func bake_car(id: String) -> void:
 		if bool(cfg.get("scissor", false)):
 			pv.set_meta("scissor", true)
 	print("PH doorpivot ms=", Time.get_ticks_msec() - t0)
+	# v62b: solid cab floor pan — scanned vans ship sparse mat sheets with
+	# gaps that read as voids through the doorway; a low dark pan under the
+	# cab footprint makes the floor read as one finished surface.
+	if cfg.has("floor_pan"):
+		var fp: Dictionary = cfg.floor_pan
+		var pan := MeshInstance3D.new()
+		pan.name = "FloorPan"
+		var bm := BoxMesh.new()
+		bm.size = Vector3(float(fp.x1) - float(fp.x0), 0.02, float(fp.z1) - float(fp.z0))
+		pan.mesh = bm
+		pan.position = Vector3((float(fp.x0) + float(fp.x1)) * 0.5, float(fp.y), (float(fp.z0) + float(fp.z1)) * 0.5)
+		var pmat := StandardMaterial3D.new()
+		pmat.albedo_color = Color(0.045, 0.045, 0.05)
+		pmat.roughness = 0.95
+		pan.material_override = pmat
+		out.add_child(pan)
+		_own(out, pan)
 	# v46: microbus -- separate sliding door + passenger bench rows
 	if bool(Save.CARS[id].get("van", false)):
 		preload("res://scripts/van_kit.gd").bake_van(out)
