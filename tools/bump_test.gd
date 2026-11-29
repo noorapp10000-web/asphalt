@@ -9,6 +9,7 @@ var _max_dy := 0.0
 var _y0 := 0.0
 var _shot := false
 var _max_vy := 0.0
+var _honked := false
 var _out := "/tmp/shots/bump"
 
 func _ready() -> void:
@@ -53,6 +54,9 @@ func _physics_process(_dt: float) -> void:
 	if _car == null:
 		return
 	_car.throttle = 1.0 if _car.speed_kmh < _speed else 0.0
+	if not _honked and _car.speed_kmh > 10.0:
+		_honked = true
+		_car._beep(0.6)   # v57: exercise the per-car horn path
 	var z: float = _car.global_position.z
 	if z > -8.0 and z < -4.0:
 		_y0 = _car.global_position.y   # steady cruise height just before

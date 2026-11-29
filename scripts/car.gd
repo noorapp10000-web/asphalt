@@ -1817,7 +1817,7 @@ var _horn_beeps := 0
 var _horn_gap := 0.0
 var _horn_wait := 0.0
 var _horn_p: AudioStreamPlayer3D
-static var horn_stream: AudioStream
+static var horn_streams := {}   # car id -> its baked horn wav
 
 ## Egyptian-style honking: tap-tap when someone blocks the lane (especially
 ## the player), random friendly beeps while cruising.
@@ -1845,17 +1845,20 @@ func _ai_horn(dt: float, _want: float) -> void:
 		_horn_wait = 0.0
 
 func _beep(t: float) -> void:
-	if horn_stream == null:
-		horn_stream = load("res://assets/audio/horn.ogg")
+	# v57: every model has its OWN baked horn (tools/horn_gen.py) -- a
+	# mustang growls low, a panigale bip-bips, the microbus is all truck
+	if not horn_streams.has(id):
+		var hp := "res://assets/audio/horns/%s.wav" % id
+		horn_streams[id] = load(hp) if ResourceLoader.exists(hp) else load("res://assets/audio/horn.ogg")
 	if _horn_p == null:
 		_horn_p = AudioStreamPlayer3D.new()
-		_horn_p.stream = horn_stream
 		_horn_p.unit_size = 7.0
 		_horn_p.max_distance = 70.0
 		_horn_p.volume_db = -4.0
-		_horn_p.pitch_scale = randf_range(0.85, 1.25) if not is_bike else randf_range(1.3, 1.6)
 		_horn_p.position = Vector3(0, 0.8, body_aabb.end.z)
 		add_child(_horn_p)
+	_horn_p.stream = horn_streams[id]
+	_horn_p.pitch_scale = randf_range(0.98, 1.03)
 	_horn_p.play()
 	_horn_on = t
 

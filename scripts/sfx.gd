@@ -48,6 +48,21 @@ func set_car(c: Car) -> void:
 	if not _was_on:
 		_idle.stop()
 		_high.stop()
+	# v57: the player's horn follows the car they're sitting in
+	_horn.stop()
+	_horn.stream = _car_horn(c)
+	_horn.volume_db = -80.0
+
+func _car_horn(c: Car) -> AudioStream:
+	if c != null:
+		var hp := "res://assets/audio/horns/%s.wav" % c.id
+		if ResourceLoader.exists(hp):
+			var st: AudioStreamWAV = load(hp)
+			st.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			st.loop_begin = 0
+			st.loop_end = st.get_data().size() / 2   # 16-bit mono
+			return st
+	return _s.horn_loop
 
 func play_ui(swoosh := false) -> void:
 	_ui.stream = _s.ui_swoosh if swoosh else _s.ui_click
