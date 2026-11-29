@@ -662,6 +662,8 @@ func street_kit() -> void:
 					var base_p: Vector3 = I - d * (along + 9.0)
 					_arrow(base_p + r * 3.9 * 0.5 * -1.0 + r * 2.0, -d, false)
 					_arrow(base_p + r * (C.hw(li) - 1.8), -d, true)
+					if (i + j) % 2 == 0:
+						_warning_sign(I - d * (along + 13.0) + r * (across + 0.8), d, "pedestrian")
 	# storm drains along every road edge + no-parking signs mid block
 	for rr in C.road_rects:
 		var rect: Rect2 = rr
@@ -685,6 +687,13 @@ func street_kit() -> void:
 		var mp := Vector3(mid.x, C.CURB_H, mid.y) + side
 		if not C._in_canal(mp):
 			_no_parking(mp, Vector3(0, 0, -1) if long_x else Vector3(-1, 0, 0))
+		var mp2 := Vector3(mid.x - (14.0 if long_x else 0.0), C.CURB_H, mid.y - (0.0 if long_x else 14.0)) - side
+		if not C._in_canal(mp2):
+			var face_d := Vector3(0, 0, 1) if long_x else Vector3(1, 0, 0)
+			if minf(rect.size.x, rect.size.y) > 20.0:
+				_speed_limit(mp2, face_d, 60)
+			else:
+				_warning_sign(mp2, face_d, "bump")
 
 func flush_chunks() -> void:
 	for ck in chunks.keys():
@@ -721,15 +730,136 @@ func _stop_sign(p: Vector3, d: Vector3) -> void:
 	var k := chunk(p)
 	p.y = C.CURB_H
 	_pole(k, p, 2.6)
-	var rot := Basis(Vector3.UP, atan2(-d.x, -d.z))
-	k.style(WHITE, 0.4)
-	k.extrude(Kit.ngon_poly(0.42, 8, PI / 8.0), 0.03, p + Vector3(0, 2.4, 0) + rot * Vector3(0, 0, 0.05), rot)
-	k.style(Color(0.8, 0.05, 0.05), 0.4, 0.0, 0.3)
-	k.extrude(Kit.ngon_poly(0.38, 8, PI / 8.0), 0.02, p + Vector3(0, 2.4, 0) + rot * Vector3(0, 0, 0.075), rot)
-	k.style(WHITE, 0.4, 0.0, 0.3)
-	# "STOP" bars (stylised letters)
-	for i in 4:
-		k.box(Vector3(0.1, 0.18, 0.01), p + Vector3(0, 2.4, 0) + rot * Vector3(-0.2 + i * 0.135, 0, 0.1), rot)
+	var yaw := atan2(-d.x, -d.z)
+	var rot := Basis(Vector3.UP, yaw)
+	var face := rot * Vector3(0, 0, 1)
+	var c := p + Vector3(0, 2.4, 0)
+	# galvanised back, white border octagon, red face (Egyptian standard)
+	k.style(Color(0.55, 0.57, 0.6), 0.4, 0.8)
+	k.extrude(Kit.ngon_poly(0.43, 8, PI / 8.0), 0.024, c + face * 0.03, rot)
+	k.style(WHITE, 0.35, 0.0, 0.35)
+	k.extrude(Kit.ngon_poly(0.42, 8, PI / 8.0), 0.02, c + face * 0.048, rot)
+	k.style(Color(0.78, 0.04, 0.04), 0.4, 0.0, 0.35)
+	k.extrude(Kit.ngon_poly(0.375, 8, PI / 8.0), 0.016, c + face * 0.062, rot)
+	# real lettering: قف over STOP
+	var l1: RefCounted = C._label("قف", c + face * 0.082 + Vector3(0, 0.14, 0), 58, WHITE, yaw, false, 45.0)
+	l1.outline_size = 0
+	l1.glow = 0.4
+	var l2: RefCounted = C._label("STOP", c + face * 0.082 + Vector3(0, -0.13, 0), 38, WHITE, yaw, false, 45.0)
+	l2.outline_size = 0
+	l2.glow = 0.4
+
+## Rounded-corner equilateral triangle (Egyptian warning plates have them),
+## centroid at origin, `up` false = give-way (point down).
+static func _tri_poly(r: float, up: bool, cr: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var verts: Array[Vector2] = []
+	for i in 3:
+		var a := (PI * 0.5 if up else -PI * 0.5) + float(i) * TAU / 3.0
+		verts.append(Vector2(cos(a), sin(a)) * r * (1.0 if up else -1.0) * (1.0 if up else -1.0))
+	if not up:
+		verts.reverse()
+	for i in 3:
+		var v0: Vector2 = verts[i]
+		var vp: Vector2 = verts[(i + 2) % 3]
+		var vn: Vector2 = verts[(i + 1) % 3]
+		var t := cr * 1.73   # tangent length for 60-degree corners
+		var pa: Vector2 = v0 + (vp - v0).normalized() * t
+		var pb: Vector2 = v0 + (vn - v0).normalized() * t
+		var cen: Vector2 = v0 + ((vp - v0).normalized() + (vn - v0).normalized()).normalized() * cr * 2.0
+		if i > 0:
+			pts.append(pa)
+		else:
+			pts.append(pa)
+		var a0 := (pa - cen).angle()
+		var a1 := (pb - cen).angle()
+		var sweep := fposmod(a1 - a0 + PI, TAU) - PI
+		for sg in range(1, 4):
+			var aa := a0 + sweep * float(sg) / 4.0
+			pts.append(cen + Vector2(cos(aa), sin(aa)) * cr)
+		pts.append(pb)
+	return pts
+
+## Give-way: inverted red-bordered white triangle.
+func _yield_sign(p: Vector3, d: Vector3) -> void:
+	var k := chunk(p)
+	p.y = C.CURB_H
+	_pole(k, p, 2.5)
+	var yaw := atan2(-d.x, -d.z)
+	var rot := Basis(Vector3.UP, yaw)
+	var face := rot * Vector3(0, 0, 1)
+	var c := p + Vector3(0, 2.4, 0)
+	k.style(Color(0.55, 0.57, 0.6), 0.4, 0.8)
+	k.extrude(_tri_poly(0.56, false, 0.07), 0.024, c + face * 0.03, rot)
+	k.style(Color(0.78, 0.04, 0.04), 0.4, 0.0, 0.35)
+	k.extrude(_tri_poly(0.55, false, 0.07), 0.018, c + face * 0.048, rot)
+	k.style(WHITE, 0.35, 0.0, 0.35)
+	k.extrude(_tri_poly(0.4, false, 0.05), 0.014, c + face * 0.06, rot)
+
+## Warning plate: white rounded triangle, red border, black pictogram.
+## kind: bump | pedestrian | crossroads | bend
+func _warning_sign(p: Vector3, d: Vector3, kind: String) -> void:
+	var k := chunk(p)
+	p.y = C.CURB_H
+	_pole(k, p, 2.5)
+	var yaw := atan2(-d.x, -d.z)
+	var rot := Basis(Vector3.UP, yaw)
+	var face := rot * Vector3(0, 0, 1)
+	var c := p + Vector3(0, 2.42, 0)
+	k.style(Color(0.55, 0.57, 0.6), 0.4, 0.8)
+	k.extrude(_tri_poly(0.56, true, 0.08), 0.024, c + face * 0.03, rot)
+	k.style(Color(0.78, 0.04, 0.04), 0.4, 0.0, 0.35)
+	k.extrude(_tri_poly(0.55, true, 0.075), 0.018, c + face * 0.048, rot)
+	k.style(WHITE, 0.35, 0.0, 0.35)
+	k.extrude(_tri_poly(0.4, true, 0.055), 0.014, c + face * 0.06, rot)
+	_picto(k, c + face * 0.075, rot, kind)
+
+## Black pictograms for the warning plates (flat extrusions on the face).
+func _picto(k: Kit, c: Vector3, rot: Basis, kind: String) -> void:
+	k.style(Color(0.04, 0.04, 0.045), 0.55)
+	match kind:
+		"bump":
+			var pts := PackedVector2Array()
+			pts.append(Vector2(-0.26, -0.2))
+			pts.append(Vector2(0.26, -0.2))
+			pts.append(Vector2(0.26, -0.14))
+			for i in range(9):
+				var t := float(i) / 8.0
+				pts.append(Vector2(0.15 - t * 0.3, -0.14 + 0.17 * sin(t * PI)))
+			pts.append(Vector2(-0.26, -0.14))
+			k.extrude(pts, 0.012, c, rot)
+		"pedestrian":
+			k.extrude(Kit.circle_poly(0.055, 10), 0.012, c + rot * Vector3(-0.03, 0.16, 0), rot)
+			k.box(Vector3(0.08, 0.15, 0.012), c + rot * Vector3(-0.01, 0.02, 0), rot * Basis(Vector3.BACK, -0.15))
+			k.box(Vector3(0.11, 0.04, 0.012), c + rot * Vector3(0.02, 0.0, 0), rot * Basis(Vector3.BACK, 0.55))
+			k.box(Vector3(0.045, 0.16, 0.012), c + rot * Vector3(-0.065, -0.16, 0), rot * Basis(Vector3.BACK, 0.45))
+			k.box(Vector3(0.045, 0.16, 0.012), c + rot * Vector3(0.05, -0.16, 0), rot * Basis(Vector3.BACK, -0.35))
+		"crossroads":
+			k.box(Vector3(0.09, 0.38, 0.012), c + rot * Vector3(0, -0.02, 0), rot)
+			k.box(Vector3(0.34, 0.09, 0.012), c + rot * Vector3(0, 0.03, 0), rot)
+		"bend":
+			k.box(Vector3(0.085, 0.2, 0.012), c + rot * Vector3(-0.07, -0.13, 0), rot)
+			k.box(Vector3(0.085, 0.24, 0.012), c + rot * Vector3(0.045, 0.06, 0), rot * Basis(Vector3.BACK, -0.8))
+			k.extrude(Kit.ngon_poly(0.075, 3, PI * 0.5), 0.012, c + rot * Vector3(0.145, 0.19, 0), rot * Basis(Vector3.BACK, -0.8))
+
+## Speed limit: white disc, red ring, black number.
+func _speed_limit(p: Vector3, d: Vector3, n: int) -> void:
+	var k := chunk(p)
+	p.y = C.CURB_H
+	_pole(k, p, 2.5)
+	var yaw := atan2(-d.x, -d.z)
+	var rot := Basis(Vector3.UP, yaw)
+	var face := rot * Vector3(0, 0, 1)
+	var c := p + Vector3(0, 2.4, 0)
+	k.style(Color(0.55, 0.57, 0.6), 0.4, 0.8)
+	k.extrude(Kit.circle_poly(0.36, 20), 0.024, c + face * 0.03, rot)
+	k.style(Color(0.78, 0.04, 0.04), 0.4, 0.0, 0.35)
+	k.extrude(Kit.circle_poly(0.35, 20), 0.018, c + face * 0.048, rot)
+	k.style(WHITE, 0.35, 0.0, 0.35)
+	k.extrude(Kit.circle_poly(0.265, 20), 0.014, c + face * 0.06, rot)
+	var l: RefCounted = C._label(str(n), c + face * 0.08, 72, Color(0.03, 0.03, 0.03), yaw, false, 45.0)
+	l.outline_size = 0
+	l.glow = 0.2
 
 func _no_parking(p: Vector3, face: Vector3) -> void:
 	if C._blocked(p):
@@ -765,8 +895,12 @@ func _street_name_sign(I: Vector3, i: int, j: int) -> void:
 		var idx := (j if axis == 0 else i) % names.size()
 		for s in [1.0, -1.0]:
 			var face := rot * Vector3(0, 0, s)
-			var l: RefCounted = C._label("ش %s  %s St" % [names[idx], en[idx]], c + face * 0.03, 26, Color(1, 1, 1), atan2(face.x, face.z), false, 40.0)
-			l.outline_size = 0
+			var l1: RefCounted = C._label("ش %s" % names[idx], c + face * 0.035 + Vector3(0, 0.075, 0), 30, Color(1, 1, 1), atan2(face.x, face.z), false, 40.0)
+			l1.outline_size = 0
+			l1.glow = 0.4
+			var l2: RefCounted = C._label("%s St" % en[idx], c + face * 0.035 + Vector3(0, -0.085, 0), 18, Color(1, 1, 1), atan2(face.x, face.z), false, 40.0)
+			l2.outline_size = 0
+			l2.glow = 0.4
 
 ## Curved steel brace between the signal pole and its mast arm.
 func _signal_brace(pole: Vector3, r: Vector3, arm_len: float) -> void:

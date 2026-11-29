@@ -116,7 +116,8 @@ func _label(text: String, pos: Vector3, size: int, col: Color, yaw := 0.0, billb
 	var tm := TextMesh.new()
 	tm.text = text
 	tm.font = load("res://assets/fonts/Almarai-Bold.ttf")
-	tm.font_size = mini(size, 64)
+	tm.font_size = size
+	tm.pixel_size = 0.005   # match the in-game PhysSign scale exactly
 	tm.depth = 0.02
 	mi.mesh = tm
 	# truthfully preview the baked letter colour (game bakes it per-vertex)
@@ -193,6 +194,13 @@ func _ready() -> void:
 			[Vector3(cx - 16, 4.5, 11.0), Vector3(cx + 2, 2.4, 0)],
 			[Vector3(cx - 9, 2.2, 6.5), Vector3(cx - 12, 2.2, 0)],
 		]
+	elif what == "signs":
+		var cx3: float = _street_c.x
+		views = [
+			[Vector3(cx3, 2.3, 9.0), Vector3(cx3, 1.9, 0)],
+			[Vector3(cx3 - 8.5, 2.3, 6.0), Vector3(cx3 - 9, 2.0, 0)],
+			[Vector3(cx3 + 4.5, 2.4, 6.5), Vector3(cx3 + 5.5, 1.9, 0)],
+		]
 	elif what == "carts":
 		var cx2: float = _street_c.x
 		views = [
@@ -212,12 +220,33 @@ func _ready() -> void:
 
 var _street_c := Vector3.ZERO
 
+# --- city stubs used by landmarks street-kit builders in "signs" shots
+const CURB_H := 0.15
+const STREET_NAMES := ["التحرير", "رمسيس"]
+const STREET_NAMES_EN := ["Tahrir", "Ramses"]
+func hw(_i: int) -> float: return 6.0
+func _in_canal(_p: Vector3) -> bool: return false
+func _blocked(_p: Vector3) -> bool: return false
+
 func _build(what: String, W: float, D: float) -> Vector3:
 	var L = load("res://scripts/landmarks.gd").new()
 	L.setup(self)
 	var L18 = load("res://scripts/landmarks_v18.gd").new()
 	if L18.has_method("setup"): L18.setup(self)
 	match what:
+		"signs":
+			var d := Vector3(0, 0, -1)
+			L._stop_sign(Vector3(-11, 0, 0), d)
+			L._yield_sign(Vector3(-8.5, 0, 0), d)
+			L._speed_limit(Vector3(-6, 0, 0), d, 60)
+			L._warning_sign(Vector3(-3.5, 0, 0), d, "bump")
+			L._warning_sign(Vector3(-1, 0, 0), d, "pedestrian")
+			L._warning_sign(Vector3(1.5, 0, 0), d, "crossroads")
+			L._warning_sign(Vector3(4, 0, 0), d, "bend")
+			L._no_parking(Vector3(6.5, CURB_H, 0), Vector3(0, 0, 1))
+			L._street_name_sign(Vector3(19.1, 0, 7.6), 0, 0)
+			L.flush_chunks()
+			return Vector3(0.4, 0, 0)
 		"street":
 			return _street()
 		"carts":
