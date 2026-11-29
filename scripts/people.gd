@@ -236,66 +236,88 @@ static func make(id: String, custom := {}) -> Node3D:
 		_add_hijab(n, hj - 1)
 	return n
 
-## v57: a soft-shell hijab on the Head bone. The front 60 degrees stay open
-## (the face), the shell hugs the skull and drapes to the shoulders.
+## v58: a soft-shell hijab on the Head bone. One closed hood around the
+## skull with a clean-cut face oval (quads skipped, not twisted bridges),
+## a darker inner shell behind the opening for cloth thickness, a cape that
+## sags over chest and back and rests on the shoulders, folds, a wavy hem,
+## and baked vertex shading (dark under the chin and in the fold valleys).
 const HIJAB_COLS := [Color(0.10, 0.09, 0.10), Color(0.16, 0.18, 0.30), Color(0.55, 0.46, 0.36), Color(0.75, 0.72, 0.66)]
-static var _hijab_m: ArrayMesh
+static var _hijab_m := {}
+static var _hijab_mat: StandardMaterial3D
 
-static func _hijab_mesh() -> ArrayMesh:
-	if _hijab_m:
-		return _hijab_m
-	# (y from the Head bone, radius) -- closed crown over the whole skull
-	# (no hair shows), draping to the shoulders. Only the brow-to-chin band
-	# is open at the front (the face oval); crown and neck rings are closed.
-	# Smooth bell silhouette (no straight cuts); the face band opens wider at
-	# the brow and narrows toward the chin, like a wrapped oval opening.
+static func _hijab_mesh(ck: int) -> ArrayMesh:
+	ck = ck % HIJAB_COLS.size()
+	if _hijab_m.has(ck):
+		return _hijab_m[ck]
+	var base: Color = HIJAB_COLS[ck]
+	# Snug hood (hair surface is hidden under it) flowing into a shoulder cape.
 	var rings := [
-		[0.236, 0.016], [0.220, 0.080], [0.194, 0.122], [0.148, 0.138],
-		[0.092, 0.141], [0.040, 0.134], [-0.016, 0.122], [-0.074, 0.116],
-		[-0.132, 0.126], [-0.192, 0.150], [-0.252, 0.182],
+		[0.235, 0.014], [0.220, 0.062], [0.195, 0.100], [0.155, 0.122],
+		[0.100, 0.132], [0.045, 0.128], [-0.010, 0.118], [-0.065, 0.110],
+		[-0.120, 0.132], [-0.185, 0.152], [-0.245, 0.172], [-0.310, 0.192],
 	]
-	var opens := [0.0, 0.0, 0.0, 64.0, 58.0, 46.0, 28.0, 0.0, 0.0, 0.0, 0.0]
+	# Darker under the chin and around the neck, lighter again at the hem.
+	var shades := [1.00, 1.00, 0.99, 0.98, 0.97, 0.95, 0.88, 0.80, 0.80, 0.82, 0.85, 0.88]
+	# Heads are elliptical: narrower across, deeper front-to-back. The cape
+	# flips that: wide over the shoulders, shallow over chest and back.
+	var exs := [0.90, 0.88, 0.88, 0.88, 0.88, 0.90, 0.92, 0.95, 1.00, 1.05, 1.08, 1.10]
+	var ezs := [1.00, 1.02, 1.02, 1.02, 1.02, 1.00, 0.99, 0.98, 1.10, 1.08, 1.02, 0.90]
+	# Face opening: rows 3..5 (brow to chin), half-angles per row.
+	var open_rows := {3: 32.0, 4: 29.0, 5: 23.0}
 	var seg := 24
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
 	var idx := PackedInt32Array()
-	for ri in rings.size():
-		var y: float = rings[ri][0]
-		var r: float = rings[ri][1]
-		var open_deg: float = opens[ri]
-		var a0 := deg_to_rad(90.0 + open_deg * 0.5)
-		var a1 := deg_to_rad(90.0 + 360.0 - open_deg * 0.5)
-		# Cloth behaviour grows toward the hem: the drape sags over chest and
-		# back, lifts over the shoulders, and gains gentle folds and a wavy hem.
-		var drape_t: float = clampf(float(ri - 4) / float(rings.size() - 5), 0.0, 1.0)
-		for k in seg + 1:
-			var a := a0 + (a1 - a0) * k / seg
-			var nx := cos(a)
-			var nz := sin(a)
-			var yy: float = y - 0.055 * drape_t * drape_t * pow(absf(nz), 2.0)
-			var rr: float = r + 0.008 * drape_t * sin(a * 3.0 + ri * 1.7)
-			if ri <= 4:
-				rr += 0.010 * maxf(nz, 0.0) * (1.0 - ri * 0.12)
-			if ri == rings.size() - 1:
-				yy += 0.010 * sin(a * 5.0 + 0.6)
-			var zz: float = nz * rr
-			if ri <= 3:
-				zz *= 1.0 + 0.10 * maxf(nz, 0.0) * (1.0 - ri * 0.2)
-			verts.append(Vector3(nx * rr, yy, zz))
-			normals.append(Vector3(nx, 0.35, nz).normalized())
-	for ri in rings.size() - 1:
-		for k in seg:
-			var a := ri * (seg + 1) + k
-			var b := a + seg + 1
-			idx.append_array([a, b, a + 1, a + 1, b, b + 1])
+	# layer = 0 outer shell, 1 = darker inner shell (smaller, pulled back;
+	# its wider opening leaves a visible fold edge around the face).
+	for layer in 2:
+		var inner := layer == 1
+		var base_v := verts.size()
+		for ri in rings.size():
+			var y: float = rings[ri][0]
+			var r: float = rings[ri][1]
+			var shade: float = shades[ri]
+			var t: float = clampf(float(ri - 7) / 4.0, 0.0, 1.0)
+			if inner:
+				r *= 0.93
+				shade *= 0.55
+			for k in seg + 1:
+				var a := deg_to_rad(90.0 + 15.0 * k)
+				var nx := cos(a)
+				var nz := sin(a)
+				var sag: float = (0.050 if nz >= 0.0 else 0.045) * nz * nz * t * t
+				var yy: float = y - sag
+				var rr: float = r + 0.020 * t * nx * nx
+				var fold := sin(a * 3.0 + ri * 1.7)
+				rr += 0.007 * t * fold
+				var sh: float = shade * (1.0 - 0.08 * t * (0.5 - 0.5 * fold))
+				if ri == rings.size() - 1:
+					yy += 0.010 * sin(a * 5.0 + 0.6)
+				var zz: float = nz * rr * ezs[ri] - (0.004 if inner else 0.0)
+				verts.append(Vector3(nx * rr * exs[ri], yy, zz))
+				normals.append(Vector3(nx, 0.35, nz).normalized())
+				colors.append(Color(base.r * sh, base.g * sh, base.b * sh).srgb_to_linear())
+		for ri in rings.size() - 1:
+			for k in seg:
+				if open_rows.has(ri):
+					var ha: float = open_rows[ri] + (5.0 if inner else 0.0)
+					var da := absf(wrapf(15.0 * (k + 0.5), -180.0, 180.0))
+					if da < ha:
+						continue
+				var qa := base_v + ri * (seg + 1) + k
+				var qb := qa + seg + 1
+				idx.append_array([qa, qb, qa + 1, qa + 1, qb, qb + 1])
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
 	arr[Mesh.ARRAY_NORMAL] = normals
+	arr[Mesh.ARRAY_COLOR] = colors
 	arr[Mesh.ARRAY_INDEX] = idx
-	_hijab_m = ArrayMesh.new()
-	_hijab_m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	return _hijab_m
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_hijab_m[ck] = m
+	return m
 
 static var _hijab_mats := {}
 static var _hair_hide_mat: StandardMaterial3D
@@ -351,16 +373,17 @@ static func _add_hijab(n: Node3D, col_idx: int) -> void:
 	var m := (acc * sk.get_bone_global_pose(hb)).affine_inverse()
 	m.origin = Vector3.ZERO
 	mi.transform = m
-	mi.mesh = _hijab_mesh()
 	var ck := col_idx % HIJAB_COLS.size()
-	if not _hijab_mats.has(ck):
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = HIJAB_COLS[ck]
-		mat.roughness = 0.92
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_hijab_mats[ck] = mat
-	mi.material_override = _hijab_mats[ck]
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.mesh = _hijab_mesh(ck)
+	if _hijab_mat == null:
+		_hijab_mat = StandardMaterial3D.new()
+		_hijab_mat.vertex_color_use_as_albedo = true
+		_hijab_mat.roughness = 0.92
+		_hijab_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = _hijab_mat
+	# The drape must throw a contact shadow on the chest and shoulders,
+	# otherwise it reads as floating.
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	ba.add_child(mi)
 
 ## v29: these rigs ship without finger bones (the fingers are skinned to

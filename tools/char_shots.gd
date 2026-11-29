@@ -9,9 +9,11 @@ func _initialize() -> void:
 func run() -> void:
 	var out := "user://char_shots"
 	var only := ""
+	var yaw := 0.18
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="): out = a.substr(6)
 		if a.begins_with("--only="): only = a.substr(7)
+		if a.begins_with("--yaw="): yaw = deg_to_rad(a.substr(6).to_float())
 	DirAccess.make_dir_recursive_absolute(out)
 	var vp := SubViewport.new()
 	vp.size = Vector2i(600, 900)
@@ -55,7 +57,7 @@ func run() -> void:
 		if only != "" and not id.begins_with(only): continue
 		var n := People.make(id)
 		vp.add_child(n)
-		n.rotation.y = 0.18
+		n.rotation.y = yaw
 		People.play_idle(n)
 		for f in 8:
 			await process_frame
