@@ -466,6 +466,122 @@ func _rebuild_surface(arr: Array, sel: PackedInt32Array) -> Array:
 	na[Mesh.ARRAY_INDEX] = ni
 	return na
 
+## v61: exact plane-clip helpers for the door cut. _ext_lerp appends a vertex
+## interpolated at fraction t (measured from the smaller-index endpoint so
+## neighbours dedup) to every parallel array and returns its index.
+func _ext_lerp(ext: Dictionary, i0: int, i1: int, t: float) -> int:
+	var a: int = mini(i0, i1)
+	var b: int = maxi(i0, i1)
+	var tt: float = t if a == i0 else 1.0 - t
+	if not ext.has("lerp"):
+		ext.lerp = {}
+	var key := str(a) + "_" + str(b) + "_" + str(int(tt * 1000000.0))
+	if ext.lerp.has(key):
+		return ext.lerp[key]
+	var V: PackedVector3Array = ext.v
+	var HP: PackedVector3Array = ext.hp
+	var idx := V.size()
+	ext.lerp[key] = idx
+	V.append(V[a].lerp(V[b], tt))
+	HP.append(HP[a].lerp(HP[b], tt))
+	var N: PackedVector3Array = ext.n
+	if not N.is_empty():
+		N.append(N[a].lerp(N[b], tt).normalized())
+	var UV: PackedVector2Array = ext.uv
+	if not UV.is_empty():
+		UV.append(UV[a].lerp(UV[b], tt))
+	var C: PackedColorArray = ext.c
+	if not C.is_empty():
+		C.append(C[a].lerp(C[b], tt))
+	return idx
+
+## Clip a holder-space polygon against one half-space (axis, value, is_min),
+## returning [inside, outside] index polygons (either may be empty). Both
+## sides are convex, so fans triangulate them; order (winding) is preserved.
+func _clip_poly_plane(ext: Dictionary, poly: Array, axis: int, value: float, is_min: bool) -> Array:
+	var HP: PackedVector3Array = ext.hp
+	var inp := []
+	var outp := []
+	var n := poly.size()
+	for k in n:
+		var i0: int = poly[k]
+		var i1: int = poly[(k + 1) % n]
+		var d0: float = HP[i0][axis] - value
+		var d1: float = HP[i1][axis] - value
+		var in0: bool = d0 >= 0.0 if is_min else d0 <= 0.0
+		var in1: bool = d1 >= 0.0 if is_min else d1 <= 0.0
+		if in0:
+			inp.append(i0)
+		if d0 <= 0.0 if is_min else d0 >= 0.0:
+			outp.append(i0)
+		if in0 != in1:
+			var m := _ext_lerp(ext, i0, i1, clampf(d0 / (d0 - d1), 0.0, 1.0))
+			inp.append(m)
+			outp.append(m)
+	return [inp, outp]
+
+## Fan-triangulate a convex index polygon into dst, skipping degenerate slivers.
+func _emit_fan(ext: Dictionary, dst: PackedInt32Array, poly: Array) -> void:
+	if poly.size() < 3:
+		return
+	var HP: PackedVector3Array = ext.hp
+	for k in range(1, poly.size() - 1):
+		var a: Vector3 = HP[poly[0]]
+		var b: Vector3 = HP[poly[k]]
+		var c: Vector3 = HP[poly[k + 1]]
+		if (b - a).cross(c - a).length() < 1e-9:
+			continue
+		dst.append(poly[0]); dst.append(poly[k]); dst.append(poly[k + 1])
+
+## v61: exact variant of _emit_region_tri -- boundary triangles are clipped
+## ON the six region planes, so the shut line is a dead-straight factory seam
+## and vertex growth stays tiny. Door-side tris whose centroid lands in the
+## keep-out corner (mirror sail) stay with the body.
+func _emit_region_tri_exact(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32Array, i0: int, i1: int, i2: int, box: AABB, ko: Dictionary) -> void:
+	var HP: PackedVector3Array = ext.hp
+	var p0: Vector3 = HP[i0]
+	var p1: Vector3 = HP[i1]
+	var p2: Vector3 = HP[i2]
+	var b0 := box.has_point(p0)
+	var b1 := box.has_point(p1)
+	var b2 := box.has_point(p2)
+	if b0 and b1 and b2:
+		var c := (p0 + p1 + p2) / 3.0
+		if _in_ko(c, ko):
+			keep.append(i0); keep.append(i1); keep.append(i2)
+		else:
+			din.append(i0); din.append(i1); din.append(i2)
+		return
+	# fast reject: all three corners beyond any single plane => fully out
+	if (p0.x < box.position.x and p1.x < box.position.x and p2.x < box.position.x) 		or (p0.x > box.end.x and p1.x > box.end.x and p2.x > box.end.x) 		or (p0.y < box.position.y and p1.y < box.position.y and p2.y < box.position.y) 		or (p0.y > box.end.y and p1.y > box.end.y and p2.y > box.end.y) 		or (p0.z < box.position.z and p1.z < box.position.z and p2.z < box.position.z) 		or (p0.z > box.end.z and p1.z > box.end.z and p2.z > box.end.z):
+		keep.append(i0); keep.append(i1); keep.append(i2)
+		return
+	# straddler: sequential exact clip against the six planes
+	var current := [[i0, i1, i2]]
+	for pl in [[0, box.position.x, true], [0, box.end.x, false], [1, box.position.y, true], [1, box.end.y, false], [2, box.position.z, true], [2, box.end.z, false]]:
+		var nxt := []
+		for poly in current:
+			var r := _clip_poly_plane(ext, poly, pl[0], pl[1], pl[2])
+			var outp: Array = r[1]
+			if outp.size() >= 3:
+				_emit_fan(ext, keep, outp)
+			var inp: Array = r[0]
+			if inp.size() >= 3:
+				nxt.append(inp)
+		current = nxt
+		if current.is_empty():
+			break
+	for poly in current:
+		var tmp := PackedInt32Array()
+		_emit_fan(ext, tmp, poly)
+		for t in range(0, tmp.size() - 2, 3):
+			var cc := (HP[tmp[t]] + HP[tmp[t + 1]] + HP[tmp[t + 2]]) / 3.0
+			if _in_ko(cc, ko):
+				keep.append(tmp[t]); keep.append(tmp[t + 1]); keep.append(tmp[t + 2])
+			else:
+				din.append(tmp[t]); din.append(tmp[t + 1]); din.append(tmp[t + 2])
+
+
 ## v60: midpoint helper for the boundary subdivision below. Appends the
 ## interpolated vertex to the soup and returns its index.
 func _ext_mid(ext: Dictionary, i0: int, i1: int) -> int:
@@ -503,9 +619,9 @@ func _in_ko(p: Vector3, ko: Dictionary) -> bool:
 ## edge midpoints (depth-limited, then centroid) so the cut edge follows the
 ## region crisply -- no spikes on the door, no painted leftovers in the
 ## doorway. `ko` keep-out corner: fully beyond x0*sx / y0 / z0 = stays.
-func _emit_region_tri(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32Array, i0: int, i1: int, i2: int, box: AABB, ko: Dictionary, depth: int) -> void:
+func _emit_region_tri(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32Array, i0: int, i1: int, i2: int, box: AABB, ko: Dictionary, depth: int, max_depth: int) -> void:
 	var V: PackedVector3Array = ext.hp
-	if depth >= 5:
+	if depth >= max_depth:
 		var c := (V[i0] + V[i1] + V[i2]) / 3.0
 		if box.has_point(c) and not _in_ko(c, ko):
 			din.append(i0); din.append(i1); din.append(i2)
@@ -527,10 +643,10 @@ func _emit_region_tri(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32A
 	var m01 := _ext_mid(ext, i0, i1)
 	var m12 := _ext_mid(ext, i1, i2)
 	var m20 := _ext_mid(ext, i2, i0)
-	_emit_region_tri(ext, din, keep, i0, m01, m20, box, ko, depth + 1)
-	_emit_region_tri(ext, din, keep, m01, i1, m12, box, ko, depth + 1)
-	_emit_region_tri(ext, din, keep, m20, m12, i2, box, ko, depth + 1)
-	_emit_region_tri(ext, din, keep, m01, m12, m20, box, ko, depth + 1)
+	_emit_region_tri(ext, din, keep, i0, m01, m20, box, ko, depth + 1, max_depth)
+	_emit_region_tri(ext, din, keep, m01, i1, m12, box, ko, depth + 1, max_depth)
+	_emit_region_tri(ext, din, keep, m20, m12, i2, box, ko, depth + 1, max_depth)
+	_emit_region_tri(ext, din, keep, m01, m12, m20, box, ko, depth + 1, max_depth)
 
 ## v60: cut a REAL door out of a single-shell scan body (the Corolla source
 ## has no door sub-meshes, so there is nothing to hinge). Every triangle whose
@@ -539,7 +655,7 @@ func _emit_region_tri(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32A
 ## door IS the original geometry, in its original spot, on its real edge.
 ## `ko` is a keep-out corner for the mirror sail: a centroid beyond ALL of
 ## x0 (times sx) / y0 / z0 stays in the body, so the door mirror keeps working.
-func _split_by_region(mis: Array, space: Node3D, box: AABB, ko: Dictionary, label: String) -> Array:
+func _split_by_region(mis: Array, space: Node3D, box: AABB, ko: Dictionary, label: String, max_depth: int = 5) -> Array:
 	var made := []
 	var count := 0
 	for mi_node in mis:
@@ -585,7 +701,7 @@ func _split_by_region(mis: Array, space: Node3D, box: AABB, ko: Dictionary, labe
 			var din := PackedInt32Array()
 			var keep := PackedInt32Array()
 			for t in range(0, idxs.size() - 2, 3):
-				_emit_region_tri(ext, din, keep, idxs[t], idxs[t + 1], idxs[t + 2], box, ko, 0)
+				_emit_region_tri_exact(ext, din, keep, idxs[t], idxs[t + 1], idxs[t + 2], box, ko)
 			var arrx := []
 			arrx.resize(Mesh.ARRAY_MAX)
 			arrx[Mesh.ARRAY_VERTEX] = ext.v
@@ -835,6 +951,7 @@ func bake_car(id: String) -> void:
 	if prof.has("eye"):
 		pre_eye = prof.eye
 	_split_mirrors(cat.mir, holder, pre_eye, a.size.x * 0.5, out)
+	print("PH mirrors ms=", Time.get_ticks_msec() - t0)
 	# v60: cut real doors out of single-shell scans (Corolla; its source has
 	# no door sub-meshes) -- AFTER orientation/scale so the region is plain
 	# CarLite space, and AFTER mirrors so the reflective glass is already
@@ -853,10 +970,11 @@ func bake_car(id: String) -> void:
 		for mi in cat.body:
 			if _hit(_key(mi, raw), rc.get("cut_from", [])):
 				from.append(mi)
-		var made := _split_by_region(from, holder, rbox, ko, label)
+		var made := _split_by_region(from, holder, rbox, ko, label, int(rc.get("depth", 5)))
 		if not made.is_empty():
 			cat[label] = made
 		print("v60 door_cut ", label, ": ", made.size(), " meshes moved (side ", side, ")")
+	print("PH doorcut ms=", Time.get_ticks_msec() - t0)
 	var body := MeshInstance3D.new()
 	body.name = "Body"
 	var skip: Array = cat.wheel + cat.steer + cat.head + cat.tail + cat.ind + cat.cage
@@ -864,6 +982,7 @@ func bake_car(id: String) -> void:
 		if String(ck).begins_with("Door"):
 			skip += cat[ck]
 	body.mesh = merge(holder, holder, skip)
+	print("PH bodymerge ms=", Time.get_ticks_msec() - t0)
 	out.add_child(body)
 	# wheels by quadrant
 	var radius := 0.0
@@ -880,6 +999,7 @@ func bake_car(id: String) -> void:
 		var wc := Vector3(box.get_center().x, box.end.y - box.size.z * 0.5, box.get_center().z)
 		wheel_pos.append(wc)
 		_pivot(out, "W%d" % q, wc, tmp)
+	print("PH wheels ms=", Time.get_ticks_msec() - t0)
 	# steering wheel
 	var st_tmp := Node3D.new()
 	var sb := AABB(); var sf := true
@@ -893,6 +1013,7 @@ func bake_car(id: String) -> void:
 		for mi in cat.cage:
 			_extract(mi, holder, cg_tmp, -1)
 		_pivot(out, "Cage", Vector3.ZERO, cg_tmp, 60.0)
+	print("PH steer ms=", Time.get_ticks_msec() - t0)
 	# lamps
 	for nm in ["head", "tail"]:
 		var tmp := Node3D.new()
@@ -917,6 +1038,7 @@ func bake_car(id: String) -> void:
 		if not inf:
 			_pivot(out, "Ind%d" % q, Vector3.ZERO, tmp, 60.0)
 			out.set_meta("ind%d" % q, ib)
+	print("PH lamps ms=", Time.get_ticks_msec() - t0)
 	# v57: real opening doors -- one pivot per door, hinge pin at the
 	# front-outer corner of the door's own box (bake orients nose to +Z)
 	for ck in cat.keys():
@@ -936,13 +1058,16 @@ func bake_car(id: String) -> void:
 		var pv := _pivot(out, ck, Vector3(hx, db.get_center().y, db.end.z), dtmp)
 		if bool(cfg.get("scissor", false)):
 			pv.set_meta("scissor", true)
+	print("PH doorpivot ms=", Time.get_ticks_msec() - t0)
 	# v46: microbus -- separate sliding door + passenger bench rows
 	if bool(Save.CARS[id].get("van", false)):
 		preload("res://scripts/van_kit.gd").bake_van(out)
+	print("PH vankit ms=", Time.get_ticks_msec() - t0)
 	var proxy := MeshInstance3D.new()
 	proxy.name = "Proxy"
 	proxy.mesh = make_proxy(out, [])
 	out.add_child(proxy)
+	print("PH proxy ms=", Time.get_ticks_msec() - t0)
 	var bab: AABB = body.mesh.get_aabb() if body.mesh else a
 	out.set_meta("body_aabb", bab)
 	out.set_meta("wheel_radius", radius)
@@ -952,6 +1077,12 @@ func bake_car(id: String) -> void:
 	eye.y = minf(eye.y, bab.end.y - 0.13)
 	out.set_meta("eye", eye)
 	_own(out, out)
+	print("PH prepsave ms=", Time.get_ticks_msec() - t0)
+	if OS.get_cmdline_user_args().has("--no-save"):
+		print("NO-SAVE: done")
+		holder.queue_free()
+		out.free()
+		return
 	var ps := PackedScene.new()
 	ps.pack(out)
 	var err := ResourceSaver.save(ps, OUT + id + ".scn", ResourceSaver.FLAG_COMPRESS)
@@ -961,7 +1092,12 @@ func bake_car(id: String) -> void:
 
 func run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
-	var ids: Array = OS.get_cmdline_user_args() if OS.get_cmdline_user_args().size() > 0 else Save.CARS.keys()
+	var ids: Array = []
+	for a2 in OS.get_cmdline_user_args():
+		if not String(a2).begins_with("--"):
+			ids.append(a2)
+	if ids.is_empty():
+		ids = Save.CARS.keys()
 	for id in ids:
 		if bool(Save.CARS[id].get("bike", false)): continue   # v42: bikes have their own baker
 		await bake_car(id)
