@@ -4,6 +4,7 @@ extends Node3D
 ## 4 angles (two elevated 3/4, one street-level, one wide context).
 ##   xvfb-run godot --path . tools/city_audit.tscn -- --only=Mosque --out=/tmp/cityaudit
 var out_dir := "/tmp/cityaudit"
+var mcam := []
 var only: PackedStringArray = []
 
 func wait(sec: float) -> void:
@@ -21,6 +22,11 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="): out_dir = a.trim_prefix("--out=")
 		elif a.begins_with("--only="): only = a.trim_prefix("--only=").split(",", false)
+		elif a.begins_with("--cam="):
+			for grp in a.trim_prefix("--cam=").split(";", false):
+				var v := grp.split(",", false)
+				if v.size() == 6:
+					mcam.append([Vector3(v[0].to_float(), v[1].to_float(), v[2].to_float()), Vector3(v[3].to_float(), v[4].to_float(), v[5].to_float())])
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	# environment: match scripts/main.gd midday (ambient sky 1.0, filmic w6,
 	# sun energy 1.35 nearly overhead) so flaws read as they do in game.
@@ -121,7 +127,7 @@ func _merged_aabb(n: Node) -> AABB:
 func shoot_node(cam: Camera3D, t: Node3D) -> void:
 	var ta := Time.get_ticks_msec()
 	var b := _merged_aabb(t)
-	print("AUDIT aabb ", t.name, " ms=", Time.get_ticks_msec() - ta)
+	print("AUDIT aabb ", t.name, " ms=", Time.get_ticks_msec() - ta, " center=", b.get_center(), " size=", b.size)
 	if b.size.length() < 0.01:
 		print("AUDIT skip (no meshes) ", t.name)
 		return
@@ -140,3 +146,11 @@ func shoot_node(cam: Camera3D, t: Node3D) -> void:
 		cam.current = true
 		await wait(0.4)
 		await shot("%s_%s" % [base, s[0]])
+	var mi := 0
+	for mc in mcam:
+		mi += 1
+		cam.global_position = mc[0]
+		cam.look_at(mc[1], Vector3.UP)
+		cam.current = true
+		await wait(0.4)
+		await shot("%s_front%d" % [base, mi])

@@ -485,100 +485,115 @@ func _palm(k: Kit, p: Vector3, h: float) -> void:
 ## Adds portico, glass security gate, blinking emergency light bars, roof
 ## helipad and an electronic sliding gate to the existing police station.
 ## Coordinates follow details._police (local frame o/yaw, half sizes hx/hz).
+## v65: rebuilt from Seif's reference photos (Nov 29): real Egyptian police
+## stations are BLUE-dominant -- blue aluminum cladding, a big blue portal
+## with tall columns at the entrance, emblem discs, the name on a blue band,
+## palms in front. No helipad, no plain white office slab.
 func police_station(o: Vector3, yaw: float, hx: float, hz: float) -> void:
 	var k := new_kit(o, yaw)
+	var rot := Basis(Vector3.UP, yaw)
+	var BLUEP := Color(0.07, 0.27, 0.62)
 	var bw := hx * 2.0 - 14.0
-	var fz := -hz + 19.0          # office front face
-	var top := G + 4 * 3.6
-	# portico: 6 columns + deep canopy slab over the entrance
-	for i in 6:
-		var x := -7.5 + i * 3.0
-		k.style(WHITE, 0.4)
-		k.box(Vector3(0.9, 0.3, 0.9), Vector3(x, G + 0.15, fz + 4.2))
-		k.cyl(0.32, 6.6, Vector3(x, G + 3.6, fz + 4.2), 12, false, true)
-		k.style(Color(0.8, 0.8, 0.82), 0.5)
-		k.box(Vector3(0.9, 0.4, 0.9), Vector3(x, G + 7.0, fz + 4.2))
-	k.style(WHITE, 0.5)
-	k.box(Vector3(18.0, 0.7, 5.2), Vector3(0, G + 7.5, fz + 2.6))
-	k.style(NAVY, 0.4)
-	k.box(Vector3(18.1, 0.35, 5.3), Vector3(0, G + 7.0, fz + 2.6))
-	# marble steps + wheelchair ramp
+	var fz := -hz + 19.0          # office front face (toward street)
+	var floors := 3
+	var fh := 3.6
+	var top := G + floors * fh
+	# main body: off-white block
+	k.style(Color(0.92, 0.92, 0.93), 0.7)
+	k.box(Vector3(bw, floors * fh, 14.0), Vector3(0, G + floors * fh * 0.5, fz - 7.0))
+	# blue corner cladding towers, rising past the parapet
+	for s in [-1.0, 1.0]:
+		k.style(BLUEP, 0.55)
+		k.box(Vector3(2.4, floors * fh + 1.0, 1.4), Vector3(s * (bw * 0.5 - 1.2), G + (floors * fh + 1.0) * 0.5, fz + 0.2))
+		k.style(Color(0.9, 0.9, 0.92), 0.6)
+		for fl in floors:
+			k.box(Vector3(2.46, 0.28, 1.46), Vector3(s * (bw * 0.5 - 1.2), G + fl * fh + 0.6, fz + 0.2))
+	# window bands per floor: dark glass strip framed in blue
+	for fl in floors:
+		var wy := G + fl * fh + fh * 0.55
+		k.style(Color(0.16, 0.2, 0.26), 0.25, 0.6)
+		k.box(Vector3(bw - 6.0, fh * 0.5, 0.12), Vector3(0, wy, fz + 0.02))
+		k.style(BLUEP, 0.55)
+		k.box(Vector3(bw - 5.9, 0.22, 0.16), Vector3(0, wy + fh * 0.27, fz + 0.02))
+		k.box(Vector3(bw - 5.9, 0.22, 0.16), Vector3(0, wy - fh * 0.27, fz + 0.02))
+		for i in 13:
+			k.box(Vector3(0.14, fh * 0.5, 0.16), Vector3(-bw * 0.5 + 3.0 + i * (bw - 6.0) / 12.0, wy, fz + 0.02))
+	# top sign band wrapped on all 4 faces + emblem discs on the front ends
+	k.style(BLUEP, 0.5)
+	k.box(Vector3(bw, 1.8, 0.5), Vector3(0, top + 0.9, fz + 0.1))
+	k.box(Vector3(bw, 1.8, 0.5), Vector3(0, top + 0.9, fz - 14.35))
+	k.box(Vector3(0.5, 1.8, 14.6), Vector3(bw * 0.5 + 0.05, top + 0.9, fz - 7.0))
+	k.box(Vector3(0.5, 1.8, 14.6), Vector3(-bw * 0.5 - 0.05, top + 0.9, fz - 7.0))
+	for s in [-1.0, 1.0]:
+		k.style(Color(0.95, 0.95, 0.96), 0.4)
+		k.cyl(1.05, 0.14, Vector3(s * (bw * 0.5 - 2.6), top + 0.9, fz + 0.4), 20, true, false, Basis(Vector3.RIGHT, PI * 0.5))
+		k.style(Color(0.05, 0.05, 0.06), 0.4)
+		k.cyl(0.7, 0.16, Vector3(s * (bw * 0.5 - 2.6), top + 0.9, fz + 0.4), 20, true, false, Basis(Vector3.RIGHT, PI * 0.5))
+	# side walls: same blue-framed window bands so no wall is plain white
+	for s in [-1.0, 1.0]:
+		var sx: float = s * (bw * 0.5 + 0.02)
+		for fl in floors:
+			var wy := G + fl * fh + fh * 0.55
+			k.style(Color(0.16, 0.2, 0.26), 0.25, 0.6)
+			k.box(Vector3(0.12, fh * 0.5, 12.0), Vector3(sx, wy, fz - 7.0))
+			k.style(BLUEP, 0.55)
+			k.box(Vector3(0.16, 0.22, 12.1), Vector3(sx, wy + fh * 0.27, fz - 7.0))
+			k.box(Vector3(0.16, 0.22, 12.1), Vector3(sx, wy - fh * 0.27, fz - 7.0))
+			for i in 5:
+				k.box(Vector3(0.16, fh * 0.5, 0.14), Vector3(sx, wy, fz - 12.0 + i * 2.5))
+	# entrance portal (Giza reference): blue frame, 3 tall columns, white doors
+	var pw := 19.0
+	var ph := 13.4
+	for s in [-1.0, 1.0]:
+		k.style(BLUEP, 0.5)
+		k.box(Vector3(1.4, ph, 1.8), Vector3(s * (pw * 0.5 - 0.7), G + ph * 0.5, fz + 1.0))
+	k.style(BLUEP, 0.5)
+	k.box(Vector3(pw, 1.2, 1.8), Vector3(0, G + ph - 0.6, fz + 1.0))
+	for i in 3:
+		var cx := -pw * 0.5 + 1.4 + (i + 1.0) * (pw - 2.8) / 4.0
+		k.box(Vector3(0.7, ph - 1.2, 0.7), Vector3(cx, G + (ph - 1.2) * 0.5, fz + 1.0))
+	# recessed dark vestibule + white double doors with gold studs
+	k.style(Color(0.1, 0.12, 0.16), 0.6)
+	k.box(Vector3(pw - 2.6, 4.6, 0.4), Vector3(0, G + 2.3, fz + 0.42))
+	for s in [-1.0, 1.0]:
+		k.style(Color(0.94, 0.94, 0.95), 0.35)
+		k.box(Vector3(2.2, 3.6, 0.12), Vector3(s * 1.15, G + 1.8, fz + 0.66))
+		for r in 4:
+			for c in 3:
+				k.style(Color(0.85, 0.68, 0.2), 0.3, 0.8)
+				k.sphere(0.07, Vector3(s * (0.45 + c * 0.55), G + 0.7 + r * 0.75, fz + 0.74), 6)
+	# black/gold emblem above the doors
+	k.style(Color(0.06, 0.06, 0.07), 0.4)
+	k.cyl(0.7, 0.1, Vector3(0, G + 4.4, fz + 0.66), 20, true, false, Basis(Vector3.RIGHT, PI * 0.5))
+	k.style(Color(0.85, 0.68, 0.2), 0.35, 0.7)
+	k.cyl(0.45, 0.12, Vector3(0, G + 4.4, fz + 0.66), 20, true, false, Basis(Vector3.RIGHT, PI * 0.5))
+	# marble steps
 	for s in 3:
 		k.style(Color(0.88, 0.87, 0.85), 0.35)
-		k.box(Vector3(12.0, 0.15 * (3 - s), 0.4), Vector3(0, G + 0.075 * (3 - s), fz + 5.5 + s * 0.4), Basis(), true)
-	_ramp(k, Vector3(8.5, G, fz + 6.5), Vector3(0, 0, -1), 6.0, 0.45)
-	# glass security gate: two sliding glass leaves, steel frame, card reader
-	k.style(Color(0.35, 0.37, 0.4), 0.3, 0.8)
-	k.box(Vector3(6.4, 3.4, 0.3), Vector3(0, G + 1.7, fz + 0.2))
-	k.style(Color(0.2, 0.32, 0.4), 0.05, 0.6)
-	k.box(Vector3(2.8, 2.9, 0.06), Vector3(-1.45, G + 1.5, fz + 0.4))
-	k.box(Vector3(2.8, 2.9, 0.06), Vector3(1.45, G + 1.5, fz + 0.4))
-	k.style(Color(0.85, 0.85, 0.88), 0.2, 0.9)
-	for x in [-2.9, -0.05, 0.05, 2.9]:
-		k.box(Vector3(0.08, 3.0, 0.1), Vector3(x, G + 1.5, fz + 0.42))
-	k.style(Color(0.1, 1.0, 0.3), 0.3, 0.0, 2.0)
-	k.box(Vector3(0.15, 0.22, 0.05), Vector3(3.4, G + 1.3, fz + 0.43))
-	# emergency light bars (red/blue blinking) on the canopy edge + roof
-	for i in 8:
-		var x := -7.0 + i * 2.0
-		var red := i % 2 == 0
-		k.style(Color(1.0, 0.08, 0.05) if red else Color(0.1, 0.35, 1.0), 0.3, 0.0, 3.0, 0.01 if red else 0.51)
-		k.box(Vector3(0.9, 0.22, 0.25), Vector3(x, G + 8.0, fz + 5.1))
-	k.style(IRON, 0.5, 0.5)
-	k.box(Vector3(17.0, 0.12, 0.3), Vector3(0, G + 7.86, fz + 5.1))
-	# roof helipad (marked H, edge lights, wind sock)
-	var hp := Vector3(0, top + 0.05, -hz + 12.0)
-	k.style(Color(0.2, 0.22, 0.24), 0.8)
-	k.cyl(6.2, 0.3, hp + Vector3(0, 0.15, 0), 32, true, true)
-	k.style(Color(0.95, 0.8, 0.1), 0.6)
-	k.lathe([Vector2(5.3, 0.31), Vector2(5.7, 0.31)], hp, 32)
-	k.style(WHITE, 0.6)
-	k.box(Vector3(0.6, 0.02, 4.0), hp + Vector3(-1.2, 0.31, 0))
-	k.box(Vector3(0.6, 0.02, 4.0), hp + Vector3(1.2, 0.31, 0))
-	k.box(Vector3(1.8, 0.02, 0.6), hp + Vector3(0, 0.31, 0))
-	for i in 12:
-		var a := TAU * i / 12.0
-		k.style(Color(0.2, 1.0, 0.3), 0.3, 0.0, 2.5, 0.0 if i % 3 else 0.3)
-		k.box(Vector3(0.2, 0.12, 0.2), hp + Vector3(cos(a) * 6.0, 0.36, sin(a) * 6.0))
-	k.style(IRON, 0.5, 0.6)
-	k.cyl(0.05, 3.0, hp + Vector3(6.8, 1.5, 0), 6)
-	k.style(Color(1.0, 0.45, 0.05), 0.8)
-	k.cone(0.25, 0.12, 1.2, hp + Vector3(6.8, 2.9, 0), 8, false)
-	# roof antenna mast + parapet floodlights
-	k.style(Color(0.7, 0.7, 0.72), 0.4, 0.8)
-	k.cyl(0.08, 7.0, Vector3(-bw * 0.5 + 2.0, top + 3.5, -hz + 7.0), 6)
-	for t in 6:
-		k.box(Vector3(1.2 - t * 0.15, 0.04, 0.04), Vector3(-bw * 0.5 + 2.0, top + 1.5 + t, -hz + 7.0))
-	# electronic sliding gate at the compound entrance + motor + amber beacon
-	var gz := hz - 0.5
-	k.style(IRON, 0.5, 0.6)
-	k.box(Vector3(8.2, 0.12, 0.12), Vector3(0, G + 2.0, gz))
-	k.box(Vector3(8.2, 0.12, 0.12), Vector3(0, G + 0.2, gz))
-	for i in 28:
-		k.box(Vector3(0.05, 1.9, 0.05), Vector3(-4.0 + i * 0.3, G + 1.1, gz))
-	k.style(Color(0.25, 0.27, 0.3), 0.5, 0.5)
-	k.box(Vector3(0.5, 2.6, 0.5), Vector3(-4.4, G + 1.3, gz), Basis(), true)
-	k.box(Vector3(0.5, 2.6, 0.5), Vector3(4.4, G + 1.3, gz), Basis(), true)
-	k.style(Color(0.85, 0.85, 0.85), 0.5)
-	k.box(Vector3(0.6, 0.8, 0.5), Vector3(4.9, G + 0.4, gz + 0.5))
-	k.style(Color(1.0, 0.6, 0.05), 0.3, 0.0, 3.0, 0.25)
-	k.sphere(0.16, Vector3(4.4, G + 2.75, gz), 10)
-	# sign pylon "شرطة" with blue light box
-	k.style(NAVY, 0.4)
-	k.box(Vector3(1.4, 5.0, 0.6), Vector3(-7.5, G + 2.5, hz - 3.0), Basis(), true)
-	k.style(Color(0.3, 0.6, 1.0), 0.3, 0.0, 1.5)
-	k.box(Vector3(1.2, 1.2, 0.62), Vector3(-7.5, G + 4.2, hz - 3.0))
-	var l: RefCounted = C._label("شرطة", o + Basis(Vector3.UP, yaw) * Vector3(-7.5, G + 2.6, hz - 2.68), 70, Color(1, 1, 1), yaw, false, 90.0)
-	l.outline_size = 0
-	# detention yard behind: iron palisade fence
+		k.box(Vector3(pw, 0.15 * (3 - s), 0.5), Vector3(0, G + 0.075 * (3 - s), fz + 2.2 + s * 0.5))
+	# roof parapet (blue roofline, per the references) + AC units
+	k.style(BLUEP, 0.55)
+	k.box(Vector3(bw + 0.2, 0.5, 14.2), Vector3(0, top + 0.25, fz - 7.0))
+	k.style(Color(0.75, 0.76, 0.78), 0.6)
+	for i in 4:
+		k.box(Vector3(1.4, 0.9, 1.4), Vector3(-bw * 0.3 + i * bw * 0.2, top + 0.7, fz - 9.0))
+	# detention yard palisade behind
 	for i in 30:
 		var x := -hx + 2.0 + i * ((hx * 2.0 - 4.0) / 29.0)
 		k.style(IRON, 0.5, 0.6)
 		k.box(Vector3(0.07, 2.6, 0.07), Vector3(x, G + 1.3, -hz + 3.0))
 		k.cone(0.07, 0.0, 0.25, Vector3(x, G + 2.6, -hz + 3.0), 4)
+	k.style(IRON, 0.5, 0.6)
 	k.box(Vector3(hx * 2.0 - 4.0, 0.08, 0.08), Vector3(0, G + 2.3, -hz + 3.0))
 	k.box(Vector3(hx * 2.0 - 4.0, 0.08, 0.08), Vector3(0, G + 0.3, -hz + 3.0))
 	finish(k, "V48PoliceStation")
+	# Arabic name on the sign band + palms flanking the entrance walkway
+	var l: RefCounted = C._label("قسم شرطة السيدة زينب", o + rot * Vector3(0, top + 0.95, fz + 0.5), 150, Color(1, 1, 1), yaw, false, 150.0)
+	l.outline_size = 0
+	for i in 4:
+		var px: float = (-bw * 0.5 + 6.0) if i < 2 else (bw * 0.5 - 6.0)
+		var pz := -hz + 24.0 + (i % 2) * 3.0
+		C._tree(o + rot * Vector3(px + (i % 2) * 2.0 * (1.0 if i < 2 else -1.0), 0, pz), true, 1.0)
 
 func _ramp(k: Kit, p: Vector3, dir: Vector3, L: float, h: float) -> void:
 	var rot := Basis(Vector3.UP, atan2(dir.x, dir.z))

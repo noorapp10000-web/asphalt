@@ -502,11 +502,11 @@ func _police(hx: float, hz: float) -> void:
 	# is retired -- back to the full code-built station below (4-floor office,
 	# portico, helipad, gate, guard booth, barriers, parked police cars).
 	compound(hx - 0.5, hz - 0.5, 0.0, 8.0, M.rail)
-	office(0, -hz + 12.0, hx * 2.0 - 14.0, 14.0, 4, M.white_wall, M.glass, 3.6, G, false)
-	b(M.blue, hx * 2.0 - 13.8, 0.8, 14.2, 0, G + 4 * 3.6 - 0.6, -hz + 12.0, 0.0, false)
-	entrance(0, -hz + 19.0, 7.0, "قسم شرطة وسط البلد", Color(0.05, 0.2, 0.6))
-	b(M.navy, 16.0, 1.8, 0.3, 0, G + 4 * 3.6 + 1.6, -hz + 19.1)
-	txt("POLICE  •  الشرطة", 0, G + 4 * 3.6 + 1.6, -hz + 19.3, 120, Color(1, 1, 1), Color(0, 0, 0, 0), 300.0)
+	# v65: asphalt yard over the bright civic slab + walkway gate -> portal
+	b(M.asphalt, hx * 2.0 - 2.0, 0.02, hz * 2.0 - 2.0, 0, G + 0.025, 0, 0.0, false)
+	b(M.concrete, 5.0, 0.02, hz * 2.0 - 25.0, 0, G + 0.035, 10.5, 0.0, false)
+	# v65: the building itself is landmarks.police_station (blue/blue Egyptian
+	# station from Seif's reference photos); this yard keeps the dressing.
 	flag(-8.0, hz - 6.0)
 	flag(8.0, hz - 6.0)
 	# guard booth + barrier
