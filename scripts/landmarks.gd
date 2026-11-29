@@ -257,13 +257,35 @@ func grand_mosque(o: Vector3, yaw: float, W: float, D: float) -> void:
 	# --- twin pencil minarets flanking the hall (Muhammad-Ali style)
 	_pencil_minaret(k, Vector3((W - 1.0) * 0.5 - 1.6, base, hall_z - hall_d * 0.5 + 1.6), 1.0, LEAD)
 	_pencil_minaret(k, Vector3(-(W - 1.0) * 0.5 + 1.6, base, hall_z - hall_d * 0.5 + 1.6), 1.0, LEAD)
-	# name panel above the portal
-	k.style(NAVY, 0.4)
-	k.box(Vector3(gw - 1.0, 1.3, 0.12), Vector3(0, base + gh - 1.1, gz + 0.78))
+	# name panel above the portal: layered Mamluk calligraphic panel --
+	# gold rim + ivory border + navy field, star medallions, corbels, finials
+	var pw := gw - 0.9
+	var ph := 1.9
+	var pcy := base + gh - 1.1
 	k.style(GOLD, 0.3, 0.9)
-	k.box(Vector3(gw - 0.8, 0.08, 0.14), Vector3(0, base + gh - 0.42, gz + 0.78))
-	k.box(Vector3(gw - 0.8, 0.08, 0.14), Vector3(0, base + gh - 1.78, gz + 0.78))
-	var lbl: RefCounted = C._label("مسجد النور الكبير", o + Basis(Vector3.UP, yaw) * Vector3(0, base + gh - 1.1, gz + 0.86), 120, Color(0.98, 0.85, 0.45), yaw, false, 220.0)
+	k.extrude(Kit.rrect_poly(pw + 0.26, ph + 0.26, 0.34), 0.10, Vector3(0, pcy, gz + 0.72))
+	k.style(Color(0.92, 0.87, 0.74), 0.55)
+	k.extrude(Kit.rrect_poly(pw + 0.02, ph + 0.02, 0.28), 0.13, Vector3(0, pcy, gz + 0.73))
+	k.style(NAVY, 0.4)
+	k.extrude(Kit.rrect_poly(pw - 0.36, ph - 0.36, 0.24), 0.17, Vector3(0, pcy, gz + 0.72))
+	# gold star medallions flanking the calligraphy
+	k.style(GOLD, 0.3, 0.9)
+	for sx in [-1.0, 1.0]:
+		k.extrude(Kit.star_poly(0.42, 0.18, 8), 0.05, Vector3(sx * (pw * 0.5 - 0.85), pcy, gz + 0.9))
+	# corbels under the panel
+	for sx in [-1.0, 1.0]:
+		var bx: float = sx * pw * 0.3
+		k.box(Vector3(0.36, 0.1, 0.2), Vector3(bx, pcy - ph * 0.5 - 0.06, gz + 0.78))
+		k.box(Vector3(0.24, 0.1, 0.16), Vector3(bx, pcy - ph * 0.5 - 0.16, gz + 0.77))
+	# crescent finial over the centre + corner finials
+	k.style(GOLD, 0.3, 0.9)
+	k.cyl(0.035, 0.3, Vector3(0, pcy + ph * 0.5 + 0.28, gz + 0.8), 6)
+	k.extrude(Kit.crescent_poly(0.26), 0.05, Vector3(0, pcy + ph * 0.5 + 0.55, gz + 0.78))
+	for sx in [-1.0, 1.0]:
+		var fx: float = sx * (pw * 0.5 - 0.1)
+		k.cyl(0.045, 0.16, Vector3(fx, pcy + ph * 0.5 + 0.2, gz + 0.8), 6)
+		k.sphere(0.13, Vector3(fx, pcy + ph * 0.5 + 0.34, gz + 0.8), 8)
+	var lbl: RefCounted = C._label("مسجد النور الكبير", o + Basis(Vector3.UP, yaw) * Vector3(0, pcy, gz + 0.96), 120, Color(0.98, 0.85, 0.45), yaw, false, 220.0)
 	lbl.outline_size = 0
 	finish(k, "GrandMosque")
 
