@@ -416,7 +416,7 @@ func _kiosks_and_carts(specs: Array) -> void:
 		if n % 2 == 0:
 			_kiosk(p, s.yaw)
 		else:
-			_cart(p, s.yaw + PI * 0.5, ["foul", "batata", "tin"][(n / 2) % 3])
+			_cart(p, s.yaw + PI * 0.5, ["foul", "koshary", "batata", "tin"][(n / 2) % 4])
 		n += 1
 		if n >= 34:
 			break
@@ -480,6 +480,30 @@ func _cart(p: Vector3, yaw: float, kind: String) -> void:
 	k.style([RED, BLUE, GREEN][rng.randi() % 3], 0.8)
 	k.cone(1.15, 0.05, 0.45, p + b * Vector3(0, 2.55, 0), 8, false)
 	match kind:
+		"koshary":
+			# vitrine: steel frame + glass back/top, open front, bowls on shelves
+			k.style(Color(0.72, 0.88, 0.95), 0.15, 0.1, 0.3)
+			k.box(Vector3(1.1, 0.72, 0.04), p + b * Vector3(-0.35, 1.3, -0.33), b)
+			k.box(Vector3(1.1, 0.04, 0.7), p + b * Vector3(-0.35, 1.66, 0), b)
+			k.style(DSTEEL, 0.4, 0.7)
+			for ex in [-1.0, 1.0]:
+				for ez in [-1.0, 1.0]:
+					k.box(Vector3(0.04, 0.76, 0.04), p + b * Vector3(-0.35 + ex * 0.55, 1.3, ez * 0.33), b)
+			k.box(Vector3(1.14, 0.04, 0.74), p + b * Vector3(-0.35, 0.94, 0), b)
+			for s in 2:
+				var sy: float = 1.08 + s * 0.3
+				k.style(DSTEEL, 0.4, 0.7)
+				k.box(Vector3(1.06, 0.02, 0.62), p + b * Vector3(-0.35, sy, 0), b)
+				for q in 4:
+					k.style(Color(0.95, 0.93, 0.85), 0.5)
+					k.cyl(0.08, 0.07, p + b * Vector3(-0.71 + q * 0.24, sy + 0.05, 0.12 * (1.0 if q % 2 == 0 else -1.0)), 8)
+			# big steel pots with lids
+			for q in 2:
+				k.style(Color(0.6, 0.62, 0.65), 0.3, 0.9)
+				k.cyl(0.2, 0.36, p + b * Vector3(0.55, 1.09, -0.18 + q * 0.38), 12)
+				k.style(Color(0.88, 0.88, 0.9), 0.3, 0.9)
+				k.cyl(0.21, 0.03, p + b * Vector3(0.55, 1.28, -0.18 + q * 0.38), 12)
+			_cart_sign(k, p, b, "كشري مصري", Color(0.95, 0.2, 0.15))
 		"foul":
 			put("brass_pot_01", p + b * Vector3(0.45, 0.91, 0), rng.randf() * TAU, 70.0)
 			k.style(Color(0.9, 0.8, 0.55), 0.8)

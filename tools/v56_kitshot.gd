@@ -5,6 +5,86 @@ const HolyKit := preload("res://scripts/holy_kit.gd")
 ## godot --path . tools/v56_kitshot.gd -- --what=mosque --out=/tmp/shots/mosque
 var _col: StaticBody3D
 
+# ---- mock-city surface so shops.gd can build standalone ----
+var mats := {}
+var _noise_a: NoiseTexture2D
+var _noise_b: NoiseTexture2D
+
+func _std(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 0.8
+	return m
+
+func _noise_tex(freq: float, octaves: int, size: int, seedv: int) -> NoiseTexture2D:
+	var nt := NoiseTexture2D.new()
+	nt.width = size
+	nt.height = size
+	nt.seamless = true
+	var fn := FastNoiseLite.new()
+	fn.seed = seedv
+	fn.frequency = freq
+	fn.fractal_octaves = octaves
+	nt.noise = fn
+	return nt
+
+func _batch(_key: String, mesh: Mesh, mat: Material, xf: Transform3D, _vis_end := 0.0, _shadow := true) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	if mat: mi.material_override = mat
+	mi.transform = xf
+	add_child(mi)
+
+func _bbox(key: String, mat: Material, size: Vector3, pos: Vector3, yaw := 0.0, vis := 0.0, shadow := true) -> void:
+	var b := Basis(Vector3.UP, yaw) * Basis.from_scale(size)
+	_batch(key, _box_mesh(), mat, Transform3D(b, pos), vis, shadow)
+
+func _box_mesh() -> BoxMesh:
+	if not mats.has("_unit_box"):
+		var bm := BoxMesh.new()
+		bm.size = Vector3.ONE
+		mats["_unit_box"] = bm
+	return mats["_unit_box"]
+
+func _cyl_mesh(r_top: float, r_bot: float, h: float, seg := 12) -> CylinderMesh:
+	var key := "_cyl_%.3f_%.3f_%.3f_%d" % [r_top, r_bot, h, seg]
+	if not mats.has(key):
+		var c := CylinderMesh.new()
+		c.top_radius = r_top
+		c.bottom_radius = r_bot
+		c.height = h
+		c.radial_segments = seg
+		c.rings = 1
+		mats[key] = c
+	return mats[key]
+
+func _sphere_mesh(r: float, seg := 12) -> SphereMesh:
+	var key := "_sph_%.3f_%d" % [r, seg]
+	if not mats.has(key):
+		var s := SphereMesh.new()
+		s.radius = r
+		s.height = r * 2.0
+		s.radial_segments = seg
+		s.rings = maxi(seg / 2, 4)
+		mats[key] = s
+	return mats[key]
+
+func _street() -> Vector3:
+	mats["building"] = _std(Color(0.78, 0.72, 0.62))
+	mats["concrete"] = _std(Color(0.55, 0.55, 0.53))
+	_noise_a = _noise_tex(0.06, 4, 256, 3)
+	_noise_b = _noise_tex(0.012, 5, 256, 11)
+	var S = load("res://scripts/shops.gd").new()
+	var specs := []
+	var x := 4000.0   # far from real POIs so nothing reads as poi-adjacent
+	for w in [14.0, 10.0, 16.0, 11.0]:
+		var d := 12.0
+		var yaw := 0.0
+		specs.append({"num": specs.size(), "pos": Vector3(x + w * 0.5, 0, -d * 0.5), "size": Vector3(w, 16.0, d), "h": 16.0, "d": d, "w": w, "front": Vector3(0, 0, 1), "fpos": Vector3(x + w * 0.5, 0, 0), "yaw": yaw, "right": Basis(Vector3.UP, yaw) * Vector3.RIGHT})
+		x += w + 0.4
+	S.build(self, specs)
+	return Vector3(4000.0 + (x - 4000.0) * 0.5, 0, 0)
+
 ## city.gd helpers the landmark generators call into
 func _col_cyl(r: float, h: float, pos: Vector3) -> void:
 	var cs := CollisionShape3D.new()
@@ -58,7 +138,7 @@ func _ready() -> void:
 		elif a.begins_with("--w="): W = float(a.substr(4))
 		elif a.begins_with("--d="): D = float(a.substr(4))
 	DirAccess.make_dir_recursive_absolute(out.get_base_dir())
-	_build(what, W, D)
+	_street_c = _build(what, W, D)
 	# ground
 	var g := MeshInstance3D.new()
 	var gm := PlaneMesh.new()
@@ -98,6 +178,20 @@ func _ready() -> void:
 		[Vector3(0, dist * 0.35, dist * 1.15), Vector3(0, 5, 0)],
 		[Vector3(-dist * 0.85, dist * 0.5, -dist * 0.7), Vector3(0, 7, 0)],
 	]
+	if what == "street":
+		var cx: float = _street_c.x
+		views = [
+			[Vector3(cx, 3.2, 13.5), Vector3(cx, 2.2, 0)],
+			[Vector3(cx - 16, 4.5, 11.0), Vector3(cx + 2, 2.4, 0)],
+			[Vector3(cx - 9, 2.2, 6.5), Vector3(cx - 12, 2.2, 0)],
+		]
+	elif what == "carts":
+		var cx2: float = _street_c.x
+		views = [
+			[Vector3(cx2, 2.4, 10.5), Vector3(cx2, 1.2, 0)],
+			[Vector3(cx2 - 7, 3.2, 7.5), Vector3(cx2 + 1, 1.1, 0)],
+			[Vector3(cx2 + 0.3, 1.9, 4.2), Vector3(cx2 + 0.3, 1.25, 0)],
+		]
 	var i := 0
 	for v in views:
 		cam.position = v[0]
@@ -108,12 +202,26 @@ func _ready() -> void:
 	print("SHOTS DONE ", out)
 	get_tree().quit()
 
-func _build(what: String, W: float, D: float) -> void:
+var _street_c := Vector3.ZERO
+
+func _build(what: String, W: float, D: float) -> Vector3:
 	var L = load("res://scripts/landmarks.gd").new()
 	L.setup(self)
 	var L18 = load("res://scripts/landmarks_v18.gd").new()
 	if L18.has_method("setup"): L18.setup(self)
 	match what:
+		"street":
+			return _street()
+		"carts":
+			var E = load("res://scripts/egypt_v47.gd").new()
+			E.setup(self)
+			E._kiosk(Vector3(-4.5, 0, 0), 0.0)
+			E._cart(Vector3(-0.5, 0, 0), PI * 0.5, "foul")
+			E._cart(Vector3(3.0, 0, 0), PI * 0.5, "koshary")
+			E._cart(Vector3(6.5, 0, 0), PI * 0.5, "batata")
+			E._cart(Vector3(10.0, 0, 0), PI * 0.5, "tin")
+			E.flush()
+			return Vector3(2.75, 0, 0)
 		"mosque":
 			L.grand_mosque(Vector3.ZERO, 0.0, W, D)
 		"mamluk":
@@ -136,3 +244,4 @@ func _build(what: String, W: float, D: float) -> void:
 			L.police_station(Vector3.ZERO, 0.0, W * 0.5, D * 0.5)
 		"hospital":
 			L.hospital(Vector3.ZERO, 0.0, W * 0.5, D * 0.5)
+	return Vector3.ZERO

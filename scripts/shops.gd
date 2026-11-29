@@ -657,15 +657,29 @@ func _awning(uw: float, ly := 3.25) -> void:
 	var pair: Array = _pick(M.awnings)
 	var n := maxi(int((uw - 0.6) / 0.45), 4)
 	var aw := (uw - 0.6) / n
-	var depth := rng.randf_range(1.0, 1.5)
-	var tilt := deg_to_rad(rng.randf_range(16.0, 28.0))
+	var depth := rng.randf_range(1.1, 1.6)
+	var tilt := deg_to_rad(rng.randf_range(16.0, 26.0))
+	var x0 := -(uw - 0.6) * 0.5
 	for i in n:
 		var m: Material = pair[i % 2]
-		bxt(m, aw + 0.005, 0.03, depth, -(uw - 0.6) * 0.5 + (i + 0.5) * aw, ly - sin(tilt) * depth * 0.5, cos(tilt) * depth * 0.5, tilt)
-	# valance
+		bxt(m, aw + 0.005, 0.03, depth, x0 + (i + 0.5) * aw, ly - sin(tilt) * depth * 0.5, cos(tilt) * depth * 0.5, tilt)
+	# valance with a contrasting bottom trim
+	var vy := ly - sin(tilt) * depth - 0.1
+	var vz := cos(tilt) * depth
 	for i in n:
 		var m2: Material = pair[i % 2]
-		bx(m2, aw + 0.005, 0.22, 0.02, -(uw - 0.6) * 0.5 + (i + 0.5) * aw, ly - sin(tilt) * depth - 0.1, cos(tilt) * depth, VIS_OUT, true)
+		bx(m2, aw + 0.005, 0.26, 0.02, x0 + (i + 0.5) * aw, vy, vz, VIS_OUT, true)
+	bx(pair[0], uw - 0.55, 0.05, 0.03, 0, vy - 0.14, vz + 0.005, VIS_OUT, true)
+	# side cheeks closing the awning ends
+	for e in [-1.0, 1.0]:
+		bxt(pair[0], 0.03, 0.02, depth, e * (uw - 0.6) * 0.5, ly - sin(tilt) * depth * 0.5, cos(tilt) * depth * 0.5, tilt, VIS_OUT, true)
+		bx(pair[0], 0.03, sin(tilt) * depth * 0.5, 0.03, e * (uw - 0.6) * 0.5, ly - sin(tilt) * depth * 0.25, cos(tilt) * depth * 0.5, VIS_OUT, true)
+	# deep awnings stand on steel poles like real تند
+	if depth > 1.32:
+		for e in [-1.0, 1.0]:
+			cy(M.steel, 0.025, 0.025, vy - 0.15, e * ((uw - 0.6) * 0.5 - 0.1), (vy - 0.15) * 0.5, vz - 0.06, 6, VIS_OUT, true)
+	# warm light strip under the awning edge
+	bx(M.light_warm, uw - 0.7, 0.03, 0.03, 0, ly - 0.12, 0.18, VIS)
 
 func _ac(uw: float) -> void:
 	var x := rng.randf_range(-uw * 0.3, uw * 0.3)
@@ -683,7 +697,7 @@ func _shop(sl: Dictionary, uw: float) -> void:
 	var floor_m: Material = _pick(M.floors)
 	var light: Material = _pick([M.light_warm, M.light_cool, M.light_neutral])
 	var front := "glass" if rng.randf() < 0.5 else "split"
-	var awning := rng.randf() < 0.3
+	var awning := rng.randf() < 0.45
 	var dark_ceiling := false
 	match arch:
 		"pharmacy":
