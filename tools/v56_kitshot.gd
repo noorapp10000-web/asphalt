@@ -128,8 +128,8 @@ func _build(what: String, W: float, D: float) -> void:
 			k2.instance(self, _col, "ShotChurch", 0.0, false)
 		"fuel":
 			L18.fuel_canopy(Vector3.ZERO)
-			if L18.has_method("price_pylon"): L18.price_pylon(Vector3(14, 0, 8))
-			if L18.has_method("vacuum"): L18.vacuum(Vector3(-14, 0, 6))
+			if L18.has_method("price_pylon"): L18.price_pylon(Vector3(14, 0, 8), PI * 0.25)
+			if L18.has_method("vacuum"): L18.vacuum(Vector3(-14, 0, 6), -PI * 0.5)
 		"fire":
 			L18.fire_station(Vector3.ZERO, 0.0, W * 0.5, D * 0.5)
 		"police":

@@ -368,23 +368,32 @@ func fuel_canopy(c: Vector3) -> void:
 	var up := Basis(Vector3.RIGHT, -PI * 0.5)        # extrude along +Y
 	var W := 30.0
 	var D := 17.0
+	# v57: chunkier sculpted canopy -- thick white deck, tall brand band,
+	# LED strip glowing under the fascia edge all around, parapet on top.
 	k.style(Color(0.9, 0.9, 0.9), 0.5, 0.1)
-	k.extrude(Kit.rrect_poly(W, D, 1.8, 5), 1.1, Vector3(0, 5.2, 0), up)
+	k.extrude(Kit.rrect_poly(W, D, 1.8, 5), 1.35, Vector3(0, 5.0, 0), up)
 	k.style(BRAND, 0.4, 0.1, 0.25)
-	k.extrude(Kit.rrect_poly(W + 0.12, D + 0.12, 1.85, 5), 0.42, Vector3(0, 5.55, 0), up)
+	k.extrude(Kit.rrect_poly(W + 0.14, D + 0.14, 1.9, 5), 0.62, Vector3(0, 5.4, 0), up)
+	k.style(Color(0.97, 0.97, 0.97), 0.4, 0.1)
+	k.extrude(Kit.rrect_poly(W + 0.1, D + 0.1, 1.86, 5), 0.3, Vector3(0, 6.02, 0), up)
 	k.style(Color(0.8, 0.8, 0.82), 0.4, 0.3)
-	k.extrude(Kit.rrect_poly(W - 0.6, D - 0.6, 1.5, 5), 0.06, Vector3(0, 5.15, 0), up)   # soffit
-	C._col_box(Vector3(W, 1.1, D), c + Vector3(0, 5.75, 0))
+	k.extrude(Kit.rrect_poly(W - 0.6, D - 0.6, 1.5, 5), 0.06, Vector3(0, 4.95, 0), up)   # soffit
+	# LED strip under the fascia (emissive band on all four faces)
+	d.style(Color(0.9, 0.95, 1.0), 0.3, 0.0, 1.8)
+	for f in [[Vector3(0, 5.06, D * 0.5 - 0.02), 0.0, W - 0.6, 0], [Vector3(0, 5.06, -D * 0.5 + 0.02), PI, W - 0.6, 0],
+			[Vector3(W * 0.5 - 0.02, 5.06, 0), PI * 0.5, D - 0.6, 0], [Vector3(-W * 0.5 + 0.02, 5.06, 0), -PI * 0.5, D - 0.6, 0]]:
+		d.box(Vector3(f[2], 0.07, 0.05), f[0], Basis(Vector3.UP, f[1]))
+	C._col_box(Vector3(W, 1.35, D), c + Vector3(0, 5.7, 0))
 	# integrated down-lights (emissive; real light budget stays in city.gd)
 	for x in [-12.0, -7.0, -2.0, 2.0, 7.0, 12.0]:
 		for z in [-5.5, 0.0, 5.5]:
 			d.style(Color(0.95, 0.97, 1.0), 0.2, 0.0, 2.2)
-			d.cyl(0.32, 0.03, Vector3(x, 5.13, z), 12)
+			d.cyl(0.32, 0.03, Vector3(x, 4.93, z), 12)
 			d.style(STEEL, 0.3, 0.9)
-			d.cyl(0.38, 0.02, Vector3(x, 5.14, z), 12, false)
+			d.cyl(0.38, 0.02, Vector3(x, 4.94, z), 12, false)
 	# lit fascia lettering on all four faces
-	for f in [[Vector3(0, 5.85, D * 0.5 + 0.08), 0.0, "ع الأسفلت"], [Vector3(0, 5.85, -D * 0.5 - 0.08), PI, "ع الأسفلت"],
-			[Vector3(W * 0.5 + 0.08, 5.85, 0), PI * 0.5, "FUEL • وقود"], [Vector3(-W * 0.5 - 0.08, 5.85, 0), -PI * 0.5, "FUEL • وقود"]]:
+	for f in [[Vector3(0, 5.62, D * 0.5 + 0.1), 0.0, "ع الأسفلت"], [Vector3(0, 5.62, -D * 0.5 - 0.1), PI, "ع الأسفلت"],
+			[Vector3(W * 0.5 + 0.1, 5.62, 0), PI * 0.5, "FUEL • وقود"], [Vector3(-W * 0.5 - 0.1, 5.62, 0), -PI * 0.5, "FUEL • وقود"]]:
 		k.style(WHITE, 0.3, 0.0, 1.4)
 		k.text(String(f[2]), font, 0.55, f[0], Basis(Vector3.UP, f[1]), 0.04)
 	# islands, columns, guards, dispensers
@@ -398,8 +407,12 @@ func fuel_canopy(c: Vector3) -> void:
 			for st in 3:
 				d.style(BLACK, 0.6)
 				d.box(Vector3(1.52, 0.235, 0.18), Vector3(x, 0.115, s * (3.35 - st * 0.45)))
-			# steel column on a yellow/black crash guard
+			# clad square column with capital plate on a yellow/black crash guard
+			k.style(Color(0.85, 0.86, 0.88), 0.35, 0.6)
+			k.box(Vector3(0.5, 4.6, 0.5), Vector3(x, 0.22 + 2.3, s * 2.7))
 			k.style(STEEL, 0.3, 0.85)
+			k.box(Vector3(0.6, 0.18, 0.6), Vector3(x, 4.72, s * 2.7))
+			k.box(Vector3(0.56, 0.12, 0.56), Vector3(x, 0.28, s * 2.7))
 			k.cyl(0.2, 4.95, Vector3(x, 0.22 + 2.47, s * 2.7), 14)
 			k.style(YEL, 0.5, 0.1)
 			k.cyl(0.36, 0.95, Vector3(x, 0.22 + 0.47, s * 2.7), 14)
