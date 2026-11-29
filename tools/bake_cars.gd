@@ -562,7 +562,7 @@ func _emit_region_tri_exact(ext: Dictionary, din: PackedInt32Array, keep: Packed
 			# inner_clip: drop torn interior junk inboard of the door card
 			# plane (it would otherwise swing out with the door and hang
 			# over the wheel arch as black sheets).
-			if c.x * float(ko.get("sx", 1.0)) < float(ko.get("inner_clip", -1.0e9)):
+			if c.x * float(ko.get("sx", 1.0)) < _iclip(c, ko):
 				return
 			din.append(i0); din.append(i1); din.append(i2)
 		return
@@ -592,7 +592,7 @@ func _emit_region_tri_exact(ext: Dictionary, din: PackedInt32Array, keep: Packed
 			var cc := (HP[tmp[t]] + HP[tmp[t + 1]] + HP[tmp[t + 2]]) / 3.0
 			if _in_ko(cc, ko) or _in_kbs(cc, kbs):
 				keep.append(tmp[t]); keep.append(tmp[t + 1]); keep.append(tmp[t + 2])
-			elif cc.x * float(ko.get("sx", 1.0)) >= float(ko.get("inner_clip", -1.0e9)):
+			elif cc.x * float(ko.get("sx", 1.0)) >= _iclip(cc, ko):
 				din.append(tmp[t]); din.append(tmp[t + 1]); din.append(tmp[t + 2])
 
 
@@ -737,6 +737,17 @@ func _in_kbs(p: Vector3, kbs: Array) -> bool:
 		if (kb as AABB).has_point(p):
 			return true
 	return false
+
+## v63: inner clip plane, raised inside an optional window (the wheel-arch
+## band) so the torn scan rim there dies while the arch crown skin survives.
+func _iclip(c: Vector3, ko: Dictionary) -> float:
+	var base := float(ko.get("inner_clip", -1.0e9))
+	var w: Dictionary = ko.get("inner_clip_window", {})
+	if w.is_empty():
+		return base
+	if c.z >= float(w.get("z0", 1.0e9)) and c.z <= float(w.get("z1", -1.0e9)) and c.y <= float(w.get("y1", -1.0e9)):
+		return maxf(base, float(w.get("clip", base)))
+	return base
 
 func _in_ko(p: Vector3, ko: Dictionary) -> bool:
 	if ko.is_empty():
@@ -1262,6 +1273,40 @@ func bake_car(id: String) -> void:
 		pan.material_override = pmat
 		out.add_child(pan)
 		_own(out, pan)
+	# v63: procedural wheel-well liner — a dark shell hugging the tire so the
+	# open arch reads as a finished fender liner at normal viewing distance.
+	for wl in cfg.get("well_liners", []):
+		var lcx0 := float(wl.cx0); var lcx1 := float(wl.cx1)
+		var lcy := float(wl.cy); var lcz := float(wl.cz); var lr := float(wl.r)
+		var la0 := deg_to_rad(float(wl.get("a0", -100.0)))
+		var la1 := deg_to_rad(float(wl.get("a1", 100.0)))
+		var lst := SurfaceTool.new()
+		lst.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var NA2 := 28; var NX2 := 6
+		for i2 in NA2:
+			var aA := la0 + (la1 - la0) * float(i2) / NA2
+			var aB := la0 + (la1 - la0) * float(i2 + 1) / NA2
+			for j2 in NX2:
+				var xA := lcx0 + (lcx1 - lcx0) * float(j2) / NX2
+				var xB := lcx0 + (lcx1 - lcx0) * float(j2 + 1) / NX2
+				var p00 := Vector3(xA, lcy + lr * cos(aA), lcz + lr * sin(aA))
+				var p10 := Vector3(xB, lcy + lr * cos(aA), lcz + lr * sin(aA))
+				var p01 := Vector3(xA, lcy + lr * cos(aB), lcz + lr * sin(aB))
+				var p11 := Vector3(xB, lcy + lr * cos(aB), lcz + lr * sin(aB))
+				lst.set_normal(Vector3(0.0, -cos(aA), -sin(aA)))
+				lst.add_vertex(p00); lst.add_vertex(p10); lst.add_vertex(p11)
+				lst.add_vertex(p00); lst.add_vertex(p11); lst.add_vertex(p01)
+		var lmesh := lst.commit()
+		var li := MeshInstance3D.new()
+		li.name = "WellLiner_" + str(int(round(lcx1 * 100.0)))
+		li.mesh = lmesh
+		var lmat := StandardMaterial3D.new()
+		lmat.albedo_color = Color(0.05, 0.05, 0.055)
+		lmat.roughness = 0.95
+		lmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		li.material_override = lmat
+		out.add_child(li)
+		_own(out, li)
 	# v46: microbus -- separate sliding door + passenger bench rows
 	if bool(Save.CARS[id].get("van", false)):
 		preload("res://scripts/van_kit.gd").bake_van(out)
