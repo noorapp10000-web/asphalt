@@ -57,6 +57,7 @@ var head_lights: Array[SpotLight3D] = []
 var reverse_light: OmniLight3D
 var paint_mats: Array[ShaderMaterial] = []
 var body_aabb := AABB()
+var body_color := Color(0.5, 0.5, 0.55)
 var cockpit_point := Vector3(0, 1.3, 0.2)
 var hood_point := Vector3(0, 1.4, 1.2)
 var _shift_cool := 0.0
@@ -78,6 +79,7 @@ var interior: Node3D
 ## v46: microbus sliding door (kerb side). door_open 0 = shut, 1 = fully back.
 var slide_door: Node3D
 var slide_door_mesh: MeshInstance3D
+var door_nodes: Array[Node3D] = []   # v57: real hinged doors (lite Door* pivots)
 var door_open := 0.0
 ## v54: people hanging on the open sliding door ("متشعلقين"). While > 0 the
 ## door can NOT be closed.
@@ -105,6 +107,7 @@ func _setup_real(cfg: Dictionary, up_susp: int, height_off: float) -> void:
 	model.rotation.y = -PI * 0.5
 	add_child(model)
 	var paint: Color = Save.PAINTS[int(cfg.get("paint", 0)) % Save.PAINTS.size()]
+	body_color = paint
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		var m: MeshInstance3D = mi
 		for s in m.mesh.get_surface_count():
@@ -311,6 +314,14 @@ func _setup_lite(cfg: Dictionary, up_susp: int, height_off: float) -> void:
 	# v54: EVERY microbus gets all its bench rows (traffic / rival vans of
 	# other colours used to show only the model's own front + 2nd row --
 	# "missing seats"). Traffic vans hide them with the detailed body.
+	# v57: real hinged doors -- the body shell now has a genuine opening
+	for dc in lite.get_children():
+		if not String(dc.name).begins_with("Door"):
+			continue
+		lite.remove_child(dc)
+		dc.owner = null
+		model.add_child(dc)
+		door_nodes.append(dc)
 	var seats: MeshInstance3D = lite.get_node_or_null("Seats")
 	if seats:
 		lite.remove_child(seats)
@@ -329,6 +340,10 @@ func _setup_lite(cfg: Dictionary, up_susp: int, height_off: float) -> void:
 		_tune_glass(body)
 		if slide_door_mesh:
 			_tune_glass(slide_door_mesh)
+		for dn in door_nodes:
+			var dm := dn.get_node_or_null("Mesh") as MeshInstance3D
+			if dm:
+				_tune_glass(dm)
 		var cage := get_node_or_null("Model/Cage/Mesh") as MeshInstance3D
 		if cage:
 			cage.layers = CAGE_LAYER
@@ -484,6 +499,7 @@ func setup(car_id: String, cfg: Dictionary, player: bool) -> void:
 		add_child(model)
 
 		var paint: Color = Save.PAINTS[int(cfg.get("paint", 0)) % Save.PAINTS.size()]
+		body_color = paint
 		var wheel_nodes: Array[Node3D] = []
 		for c in model.get_children():
 			if c is Node3D and String(c.name).begins_with("wheel"):
@@ -1248,10 +1264,13 @@ func set_paint(c: Color) -> void:
 		for m in std_paint:
 			if m.has_meta("factory"):
 				m.albedo_color = m.get_meta("factory")
+				body_color = m.albedo_color
+				break
 		var px := get_node_or_null("Model/Proxy") as MeshInstance3D
 		if px and _proxy_src.has(id):
 			px.mesh = _proxy_src[id]
 		return
+	body_color = c
 	for m in std_paint:
 		m.albedo_color = c
 	for m in paint_mats:
@@ -2467,9 +2486,28 @@ func _apply_cosmetics(cfg: Dictionary) -> void:
 						shared.set_meta("factory", shared.albedo_color)
 						std_paint.append(shared)
 					slide_door_mesh.set_surface_override_material(si, shared)
+		# v57: hinged doors share the paint material with the body
+		for dn in door_nodes:
+			var dm2 := dn.get_node_or_null("Mesh") as MeshInstance3D
+			if dm2 == null or dm2.mesh == null:
+				continue
+			for si in dm2.mesh.get_surface_count():
+				var src3 := dm2.mesh.surface_get_material(si)
+				if src3 is StandardMaterial3D and String(src3.resource_name) in keys:
+					var shared2: StandardMaterial3D = null
+					for e in std_paint:
+						if e.resource_name == src3.resource_name:
+							shared2 = e
+					if shared2 == null:
+						shared2 = (src3 as StandardMaterial3D).duplicate() as StandardMaterial3D
+						shared2.set_meta("factory", shared2.albedo_color)
+						std_paint.append(shared2)
+					dm2.set_surface_override_material(si, shared2)
 		var pi := int(cfg.get("paint", -1))
 		if pi >= 0:
 			set_paint(Save.PAINTS[pi % Save.PAINTS.size()])
+		elif not std_paint.is_empty() and std_paint[0].has_meta("factory"):
+			body_color = std_paint[0].get_meta("factory")
 	set_rims(String(cfg.get("wheels", "default")))
 
 func set_rims(kind: String) -> void:

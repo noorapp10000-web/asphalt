@@ -36,7 +36,15 @@ func _run(m: Node) -> void:
 		M._exit_car()
 	running = true
 	M._ctx_set("fueling")
-	await M.get_tree().create_timer(1.05).timeout
+	# wait for the exit animation to hand us a walker on the ground
+	var tw := 0.0
+	while tw < 6.0:
+		if M.on_foot and not M._exiting:
+			break
+		if not M._exiting and M.walker == null:
+			break
+		await M.get_tree().physics_frame
+		tw += M.get_physics_process_delta_time()
 	if not _ok():
 		_finish(0, 0.0, false)
 		return

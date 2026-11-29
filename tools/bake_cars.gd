@@ -1,4 +1,6 @@
 extends SceneTree
+
+const Save := preload("res://scripts/save.gd")   # autoload alias: -s mode skips autoloads
 ## Offline car baker (run once on desktop, results ship with the game):
 ##   godot --headless --path . -s tools/bake_cars.gd
 ## v24: for every car it loads the source GLB, normalises it (+Z forward,
@@ -596,7 +598,17 @@ func bake_car(id: String) -> void:
 			cat.mir.append(mi)
 			cat.body.append(mi)
 		else:
-			cat.body.append(mi)
+			var dl := ""
+			for label in cfg.get("doors", {}).keys():
+				if _hit(k, cfg.doors[label]):
+					dl = label
+					break
+			if dl != "":
+				if not cat.has(dl):
+					cat[dl] = []
+				cat[dl].append(mi)
+			else:
+				cat.body.append(mi)
 	# orientation: length along Z, headlights toward +Z
 	var wb := _box(cat.wheel, holder)
 	if wb.size.x > wb.size.z:
@@ -635,6 +647,9 @@ func bake_car(id: String) -> void:
 	var body := MeshInstance3D.new()
 	body.name = "Body"
 	var skip: Array = cat.wheel + cat.steer + cat.head + cat.tail + cat.ind + cat.cage
+	for ck in cat.keys():
+		if String(ck).begins_with("Door"):
+			skip += cat[ck]
 	body.mesh = merge(holder, holder, skip)
 	out.add_child(body)
 	# wheels by quadrant
@@ -689,6 +704,25 @@ func bake_car(id: String) -> void:
 		if not inf:
 			_pivot(out, "Ind%d" % q, Vector3.ZERO, tmp, 60.0)
 			out.set_meta("ind%d" % q, ib)
+	# v57: real opening doors -- one pivot per door, hinge pin at the
+	# front-outer corner of the door's own box (bake orients nose to +Z)
+	for ck in cat.keys():
+		if not String(ck).begins_with("Door"):
+			continue
+		var dtmp := Node3D.new()
+		var db := AABB(); var dfirst := true
+		for mi in cat[ck]:
+			var b := _extract(mi, holder, dtmp, -1)
+			if b.size != Vector3.ZERO:
+				db = b if dfirst else db.merge(b)
+				dfirst = false
+		if dfirst:
+			dtmp.free()
+			continue
+		var hx: float = db.end.x if db.get_center().x >= 0.0 else db.position.x
+		var pv := _pivot(out, ck, Vector3(hx, db.get_center().y, db.end.z), dtmp)
+		if bool(cfg.get("scissor", false)):
+			pv.set_meta("scissor", true)
 	# v46: microbus -- separate sliding door + passenger bench rows
 	if bool(Save.CARS[id].get("van", false)):
 		preload("res://scripts/van_kit.gd").bake_van(out)

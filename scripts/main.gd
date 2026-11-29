@@ -13,6 +13,7 @@ const GaugeUI := preload("res://scripts/gauge.gd")
 const People := preload("res://scripts/people.gd")
 const WalkerScript := preload("res://scripts/walker.gd")
 const FuelSeq := preload("res://scripts/fuel_seq.gd")
+const CarDoorScript := preload("res://scripts/car_door.gd")
 const MicroLine := preload("res://scripts/micro_line.gd")
 var micro_line: MicroLine   # v46: riders, sliding door and voices of the microbus line
 const MicroRoute := preload("res://scripts/micro_route.gd")
@@ -50,6 +51,8 @@ var _fuel_seq: RefCounted
 var driver_body: Node3D
 var _grips: Array = []
 var _entering := false
+var _exiting := false
+var _car_door
 var _char_idx := 0
 var _char_vp: SubViewport
 var _char_preview: Node3D
@@ -4818,7 +4821,7 @@ func _update_driver_body() -> void:
 	# v40: the driver is also drawn in the interior (first-person) camera so
 	# the hands on the wheel are in shot; only the head is folded away there
 	# (it would sit right on the lens).
-	var show := not on_foot and mode != Mode.GARAGE
+	var show := not on_foot and not _exiting and not _entering and mode != Mode.GARAGE
 	driver_body.visible = show
 	if not show:
 		return
@@ -5051,11 +5054,17 @@ func _set_on_foot(v: bool) -> void:
 		walker.queue_free()
 		walker = null
 
+func _player_door():
+	if _car_door == null or not is_instance_valid(_car_door) or _car_door.get_parent() != player:
+		_car_door = CarDoorScript.attach(player)
+	return _car_door
+
 func _exit_car() -> void:
-	if player == null or on_foot or player.speed_kmh > 3.0:
+	if player == null or on_foot or _exiting or player.speed_kmh > 3.0:
 		return
 	if _fuel_seq != null and _fuel_seq.running:
 		return
+	_exiting = true
 	_ctx_set("")
 	player.select_range("P")
 	player.handbrake = true
@@ -5065,16 +5074,56 @@ func _exit_car() -> void:
 	add_child(walker)
 	walker.setup(_char_id())
 	var dp := _door_point()
-	var side := (dp - player.global_position)
+	var side := dp - player.global_position
 	side.y = 0
-	walker.global_position = dp - side.normalized() * 0.35
-	walker.rotation.y = atan2(side.x, side.z)
-	walker.auto_target = dp + side.normalized() * 0.6
+	side = side.normalized()
+	var out_p: Vector3 = dp - side * 0.35
+	if player.is_bike:
+		# no door on a bike: step straight off
+		walker.global_position = out_p
+		walker.rotation.y = atan2(side.x, side.z)
+	else:
+		# sit at the wheel, door swings open, legs out, stand, door shuts
+		walker.collision_layer = 0
+		walker.collision_mask = 0
+		var xf := player.global_transform
+		walker.global_position = xf * player.cockpit_point
+		walker.rotation.y = xf.basis.get_euler().y
+		var ap := People.anim_player(walker.model)
+		if ap:
+			ap.stop()
+			ap.active = false
+		# same seat solve as the driving pose: head just under the eye point
+		People.pose_seated(walker.model, xf.basis.z.normalized(), xf.basis.y.normalized(), -xf.basis.x.normalized())
+		var wsk := People.skeleton(walker.model)
+		if wsk:
+			var hd := wsk.find_bone("Head")
+			if hd >= 0:
+				walker.global_position += xf * (player.cockpit_point + Vector3(0, -0.06, -0.14)) - People.bone_world(wsk, hd)
+		if driver_body and is_instance_valid(driver_body):
+			driver_body.visible = false
+		await _player_door().open_door()
+		var tw := create_tween()
+		tw.tween_property(walker, "global_position", out_p, 0.62).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+		tw.parallel().tween_property(walker, "rotation:y", atan2(side.x, side.z), 0.5)
+		tw.tween_callback(func():
+			if walker and is_instance_valid(walker):
+				var ap2 := People.anim_player(walker.model)
+				if ap2:
+					ap2.active = true
+				var sk := People.skeleton(walker.model)
+				if sk:
+					sk.reset_bone_poses()
+				People.play_idle(walker.model)
+		).set_delay(0.34)
+		await tw.finished
+		walker.collision_layer = 8
+		walker.collision_mask = 1 | 2
+		_car_door.close_door()
 	on_foot = true
 	_layout_hud()
 	_cam_snap = true
-	get_tree().create_timer(0.9).timeout.connect(func():
-		if walker and is_instance_valid(walker): walker.auto_target = Vector3.INF)
+	_exiting = false
 	_toast(tr2("On foot — walk with ↑↓, turn with ←→, run with handbrake", "ماشي على رجلك — ↑↓ للمشي، ←→ للف، الفرامل اليد للجري"))
 
 func _enter_car() -> void:
@@ -5091,13 +5140,17 @@ func _enter_car() -> void:
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
 	if walker:
-		# face the car and step into the seat
+		# door opens, he steps in, door shuts behind him
+		if not player.is_bike:
+			await _player_door().open_door()
 		var to_car := player.global_position - walker.global_position
 		walker.auto_target = Vector3.INF
 		var tw := create_tween()
 		tw.tween_property(walker, "rotation:y", atan2(-to_car.x, -to_car.z), 0.3)
 		tw.tween_property(walker, "global_position", walker.global_position.lerp(player.global_position, 0.35) + Vector3.UP * 0.1, 0.45)
 		await tw.finished
+		if not player.is_bike and _car_door and is_instance_valid(_car_door):
+			_car_door.close_door()
 	_set_on_foot(false)
 	_entering = false
 	player.handbrake = false
@@ -5106,7 +5159,7 @@ func _enter_car() -> void:
 	_toast(tr2("Ready to drive", "جاهز للسواقة"))
 
 func _update_foot_ctx() -> void:
-	if mode != Mode.FREE or player == null or _entering:
+	if mode != Mode.FREE or player == null or _entering or _exiting:
 		return
 	if _fuel_seq != null and _fuel_seq.running:
 		return

@@ -10,6 +10,7 @@ var player: Node3D
 var ctx_btn: Button
 var _fuel_seq: RefCounted
 var _entering := false
+var _exiting := false
 var _ctx := ""
 var _t := 0.0
 var _last_print := -2.0
@@ -37,13 +38,14 @@ func _ready() -> void:
 func _exit_car() -> void:
 	if on_foot:
 		return
-	on_foot = true
 	walker = WalkerScript.new()
 	add_child(walker)
 	walker.setup("m01")
 	walker.global_position = player.global_position + Vector3(1.2, 0, 0.6)
+	_exiting = true   # mirror main.gd: the door + slide-out play first
 	get_tree().create_timer(0.9).timeout.connect(func():
-		if walker and is_instance_valid(walker): walker.auto_target = Vector3.INF)
+		_exiting = false
+		on_foot = true)
 	print("TEST exited car")
 
 func _ctx_set(c: String) -> void:

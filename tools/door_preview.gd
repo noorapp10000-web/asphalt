@@ -1,0 +1,106 @@
+extends Node3D
+## v57 dev: render the door + step-out sequence standalone for self-review.
+## godot --path . tools/door_preview.tscn -- --stage=open --out=/tmp/shots/door --car=fusion
+const People := preload("res://scripts/people.gd")
+const CarDoorScript := preload("res://scripts/car_door.gd")
+
+func _ready() -> void:
+	var out := "/tmp/shots/door"
+	var stage := "open"
+	var car_id := "fusion"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--out="): out = a.substr(6)
+		elif a.begins_with("--stage="): stage = a.substr(8)
+		elif a.begins_with("--car="): car_id = a.substr(6)
+	DirAccess.make_dir_recursive_absolute(out.get_base_dir())
+	# ground
+	var g := MeshInstance3D.new()
+	var gm := PlaneMesh.new()
+	gm.size = Vector2(400, 400)
+	g.mesh = gm
+	var gmat := StandardMaterial3D.new()
+	gmat.albedo_color = Color(0.35, 0.34, 0.33)
+	g.material_override = gmat
+	add_child(g)
+	# environment + sun
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var psm := ProceduralSkyMaterial.new()
+	psm.sky_horizon_color = Color(0.75, 0.78, 0.85)
+	psm.ground_horizon_color = Color(0.75, 0.78, 0.85)
+	sky.sky_material = psm
+	e.sky = sky
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	e.ambient_light_energy = 0.6
+	e.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.environment = e
+	add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-48, -30, 0)
+	add_child(sun)
+	# car
+	var car: VehicleBody3D = (load("res://scripts/car.gd") as GDScript).new()
+	add_child(car)
+	car.setup(car_id, {"paint": 2}, false)
+	car.freeze = true
+	var bb: AABB = car.body_aabb
+	var cp: Vector3 = car.cockpit_point
+	var sx := 1.0 if cp.x >= 0.0 else -1.0
+	# door
+	var door = CarDoorScript.attach(car)
+	if stage != "closed":
+		door.set_open(1.0)
+	# door/out positions identical to main.gd
+	var dp := Vector3((bb.end.x + 0.55) * sx, car.global_position.y - 0.4, cp.z + 0.15)
+	var side := (dp - Vector3(0, dp.y, 0)).normalized()
+	side.y = 0
+	side = side.normalized()
+	var out_p: Vector3 = dp - side * 0.35
+	# character
+	var body: Node3D = People.make_player("m01")
+	add_child(body)
+	if stage == "closed":
+		body.queue_free()
+	elif stage == "out":
+		body.global_position = out_p
+		body.rotation.y = atan2(side.x, side.z)
+		People.play_idle(body)
+		door.set_open(0.0)
+	else:
+		# seat solve identical to main.gd _exit_car
+		body.rotation.y = 0.0
+		var ap := People.anim_player(body)
+		if ap:
+			ap.stop()
+			ap.active = false
+		People.pose_seated(body, Vector3(0, 0, 1), Vector3.UP, Vector3(-1, 0, 0))
+		var sk := People.skeleton(body)
+		if sk:
+			var hd := sk.find_bone("Head")
+			if hd >= 0:
+				body.global_position += (cp + Vector3(0, -0.06, -0.14)) - People.bone_world(sk, hd)
+		if stage == "mid":
+			body.global_position = body.global_position.lerp(out_p, 0.55)
+			body.rotation.y = lerp_angle(0.0, atan2(side.x, side.z), 0.9)
+	# camera: driver-side 3/4, plus a close-up of the door hinge area
+	var cam := Camera3D.new()
+	add_child(cam)
+	cam.current = true
+	cam.fov = 45
+	var look := Vector3(sx * bb.end.x * 0.7, 0.85, cp.z + 0.2)
+	var views := [
+		[look + Vector3(sx * 2.6, 0.9, 2.4), look],
+		[look + Vector3(sx * 1.7, 0.55, -1.6), look + Vector3(0, 0.1, 0)],
+		[look + Vector3(sx * 3.4, 1.3, -3.0), look],
+	]
+	var i := 0
+	for v in views:
+		cam.position = v[0]
+		cam.look_at(v[1], Vector3.UP)
+		for k in 10: await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png("%s_%s_%d.png" % [out, stage, i])
+		i += 1
+	print("SHOTS DONE ", out, " ", stage)
+	get_tree().quit()
