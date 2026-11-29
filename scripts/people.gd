@@ -94,10 +94,21 @@ const LookShader := preload("res://shaders/person_look.gdshader")
 static func default_look() -> Dictionary:
 	return {"skin": 0, "hair": 0, "outfit": 0, "cloth": 0}
 
+## The Save autoload, resolved at runtime so this script also parses
+## headless (-s tool scripts, where autoloads are absent).
+static func _save() -> Node:
+	var ml := Engine.get_main_loop()
+	if ml is SceneTree:
+		return ml.root.get_node_or_null("Save")
+	return null
+
 ## The look the player saved for this person in the clothes shop.
 static func saved_look(id: String) -> Dictionary:
 	var d := default_look()
-	var looks = Save.data.get("looks", {})
+	var s := _save()
+	if s == null:
+		return d
+	var looks = s.data.get("looks", {})
 	var m := base_id(id)
 	if looks is Dictionary and looks.has(m) and looks[m] is Dictionary:
 		for k in d.keys():
@@ -105,9 +116,12 @@ static func saved_look(id: String) -> Dictionary:
 	return d
 
 static func save_look(id: String, look: Dictionary) -> void:
-	if not (Save.data.get("looks") is Dictionary):
-		Save.data["looks"] = {}
-	Save.data["looks"][base_id(id)] = look.duplicate()
+	var s := _save()
+	if s == null:
+		return
+	if not (s.data.get("looks") is Dictionary):
+		s.data["looks"] = {}
+	s.data["looks"][base_id(id)] = look.duplicate()
 
 ## The player's character, dressed the way they chose in the shop.
 static func make_player(id: String) -> Node3D:
@@ -212,7 +226,105 @@ static func make(id: String, custom := {}) -> Node3D:
 	var lk: Dictionary = custom
 	if not lk.is_empty() and (int(lk.get("skin", 0)) > 0 or int(lk.get("hair", 0)) > 0 or int(lk.get("cloth", 0)) > 0):
 		apply_look(n, lk)
+	# v57: Cairo street -- about 40% of the women wear hijab, colour by model
+	var hj := int(lk.get("hijab", -1))
+	if hj < 0:
+		hj = (int(model.substr(1)) % 10) % HIJAB_COLS.size() + 1 if model.begins_with("f") and (int(model.substr(1)) % 10) < 4 and model != "f10" else 0
+	if hj > 0 and model.begins_with("f"):
+		_add_hijab(n, hj - 1)
 	return n
+
+## v57: a soft-shell hijab on the Head bone. The front 60 degrees stay open
+## (the face), the shell hugs the skull and drapes to the shoulders.
+const HIJAB_COLS := [Color(0.10, 0.09, 0.10), Color(0.16, 0.18, 0.30), Color(0.55, 0.46, 0.36), Color(0.75, 0.72, 0.66)]
+static var _hijab_m: ArrayMesh
+
+static func _hijab_mesh() -> ArrayMesh:
+	if _hijab_m:
+		return _hijab_m
+	# (y from the Head bone, radius) -- closed crown over the whole skull
+	# (no hair shows), draping to the shoulders. Only the brow-to-chin band
+	# is open at the front (the face oval); crown and neck rings are closed.
+	var rings := [
+		[0.228, 0.014], [0.214, 0.062], [0.186, 0.100], [0.140, 0.128],
+		[0.088, 0.138], [0.038, 0.133], [-0.018, 0.121], [-0.078, 0.118],
+		[-0.138, 0.130], [-0.198, 0.156], [-0.252, 0.180],
+	]
+	var opens := [0.0, 0.0, 0.0, 62.0, 62.0, 62.0, 30.0, 0.0, 0.0, 0.0, 0.0]
+	var seg := 24
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for ri in rings.size():
+		var y: float = rings[ri][0]
+		var r: float = rings[ri][1]
+		var open_deg: float = opens[ri]
+		var a0 := deg_to_rad(90.0 + open_deg * 0.5)
+		var a1 := deg_to_rad(90.0 + 360.0 - open_deg * 0.5)
+		for k in seg + 1:
+			var a := a0 + (a1 - a0) * k / seg
+			var nx := cos(a)
+			var nz := sin(a)
+			verts.append(Vector3(nx * r, y, nz * r))
+			normals.append(Vector3(nx, 0.15, nz).normalized())
+	for ri in rings.size() - 1:
+		for k in seg:
+			var a := ri * (seg + 1) + k
+			var b := a + seg + 1
+			idx.append_array([a, b, a + 1, a + 1, b, b + 1])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = normals
+	arr[Mesh.ARRAY_INDEX] = idx
+	_hijab_m = ArrayMesh.new()
+	_hijab_m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return _hijab_m
+
+static var _hijab_mats := {}
+
+static func _add_hijab(n: Node3D, col_idx: int) -> void:
+	var sk := skeleton(n)
+	if sk == null:
+		return
+	var hb := -1
+	for cand in ["Head", "head"]:
+		hb = sk.find_bone(cand)
+		if hb >= 0:
+			break
+	if hb < 0:
+		if OS.has_environment("HIJAB_DEBUG"):
+			print("HIJAB no Head bone: ", n.get_meta("model", "?"))
+		return
+	if OS.has_environment("HIJAB_DEBUG"):
+		var gp := sk.get_bone_global_pose(hb)
+		print("HIJAB attached: ", n.get_meta("model", "?"), " col ", col_idx, " scale ", gp.basis.get_scale(), " origin ", gp.origin)
+	var ba := BoneAttachment3D.new()
+	ba.bone_idx = hb
+	sk.add_child(ba)
+	var mi := MeshInstance3D.new()
+	# The rigs are authored in centimetres with rotated bone axes (head bone
+	# ~60 units up, rest pose not model-up). Conjugate the bone pose away:
+	# the shell keeps the MODEL's axes and metre scale, centred on the bone.
+	var acc := Transform3D.IDENTITY
+	var p: Node3D = sk
+	while p and p != n:
+		acc = p.transform * acc
+		p = p.get_parent()
+	var m := (acc * sk.get_bone_global_pose(hb)).affine_inverse()
+	m.origin = Vector3.ZERO
+	mi.transform = m
+	mi.mesh = _hijab_mesh()
+	var ck := col_idx % HIJAB_COLS.size()
+	if not _hijab_mats.has(ck):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = HIJAB_COLS[ck]
+		mat.roughness = 0.92
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_hijab_mats[ck] = mat
+	mi.material_override = _hijab_mats[ck]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ba.add_child(mi)
 
 ## v29: these rigs ship without finger bones (the fingers are skinned to
 ## the hand). Give every hand two knuckle bones and move the finger vertices
