@@ -497,7 +497,7 @@ func _in_ko(p: Vector3, ko: Dictionary) -> bool:
 ## doorway. `ko` keep-out corner: fully beyond x0*sx / y0 / z0 = stays.
 func _emit_region_tri(ext: Dictionary, din: PackedInt32Array, keep: PackedInt32Array, i0: int, i1: int, i2: int, box: AABB, ko: Dictionary, depth: int) -> void:
 	var V: PackedVector3Array = ext.hp
-	if depth >= 4:
+	if depth >= 6:
 		var c := (V[i0] + V[i1] + V[i2]) / 3.0
 		if box.has_point(c) and not _in_ko(c, ko):
 			din.append(i0); din.append(i1); din.append(i2)
