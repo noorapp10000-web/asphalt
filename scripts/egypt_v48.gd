@@ -1294,7 +1294,7 @@ func _lm_club() -> void:
 		k.style(Color(0.15, 0.15, 0.15), 0.6)
 		k.box(Vector3(1.3, 0.28, 0.04), fp2 + rot * Vector3(0.7, 8.04, 0), rot)
 	_compound(k, o - Vector3(0, float(b[2]), 0), yaw, hx - 0.6, hz - 0.6, 2.4, Color(0.2, 0.45, 0.25), WHITE, 8.0)
-	C.v18.light_box(k, o + rot * Vector3(0, 4.6, hz - 0.6), rot, 8.0, 1.2, Color(0.1, 0.4, 0.2), WHITE, "نادي الشمس الرياضي", "", 0.25, 0.8)
+	C.v18.light_box(k, o + rot * Vector3(0, 4.6, hz - 0.6), rot, 10.0, 1.5, Color(0.1, 0.4, 0.2), WHITE, "نادي الشمس الرياضي", "", 0.25, 0.8)
 	k.instance(C, C._col, "V48Club", 0.0, true)
 	C.details.place("نادي الشمس", "El Shams Club", Vector3(o.x, 0, o.z), "club")
 	stats.landmarks += 1

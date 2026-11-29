@@ -87,6 +87,8 @@ func setup(city: Node3D) -> void:
 	M.pool_tile = mk.call(Color(0.35, 0.75, 0.85), 0.3)
 	M.asphalt = mk.call(Color(0.16, 0.16, 0.17), 0.95)
 	M.concrete = mk.call(Color(0.62, 0.61, 0.58), 0.9)
+	M.concrete_dark = mk.call(Color(0.42, 0.41, 0.39), 0.95)
+	M.orange = mk.call(Color(0.95, 0.45, 0.08), 0.8)
 	M.marble = mk.call(Color(0.9, 0.88, 0.84), 0.25)
 	M.gold = mk.call(Color(0.85, 0.65, 0.2), 0.3, 0.9)
 	M.dome = mk.call(Color(0.32, 0.58, 0.55), 0.45, 0.3)
@@ -464,7 +466,7 @@ func _hospital(hx: float, hz: float) -> void:
 	office(0, -hz + 14.0, hx * 2.0 - 10.0, 16.0, 7, M.white_wall, M.glass_blue)
 	entrance(0, -hz + 22.0, 8.0, "مستشفى أركب العام", Color(0.85, 0.05, 0.05))
 	b(M.white_wall, 14.0, 2.4, 0.3, 0, G + 7 * 3.6 + 2.2, -hz + 22.1)
-	txt("CAIRO GENERAL HOSPITAL", 0, G + 7 * 3.6 + 2.2, -hz + 22.3, 110, Color(0.75, 0.05, 0.05), Color(0, 0, 0, 0), 300.0)
+	txt("مستشفى القاهرة العام", 0, G + 7 * 3.6 + 2.2, -hz + 22.3, 90, Color(0.75, 0.05, 0.05), Color(0, 0, 0, 0), 300.0)
 	# red crescent / cross sign on the roof edge
 	b(M.cross, 2.4, 0.7, 0.2, hx - 10.0, G + 7 * 3.6 + 2.2, -hz + 22.2, 300.0, false)
 	b(M.cross, 0.7, 2.4, 0.2, hx - 10.0, G + 7 * 3.6 + 2.2, -hz + 22.2, 300.0, false)
@@ -506,7 +508,7 @@ func _police(hx: float, hz: float) -> void:
 	compound(hx - 0.5, hz - 0.5, 0.0, 8.0, M.rail)
 	# v65: asphalt yard over the bright civic slab + walkway gate -> portal
 	b(M.asphalt, hx * 2.0 - 2.0, 0.02, hz * 2.0 - 2.0, 0, G + 0.025, 0, 0.0, false)
-	b(M.concrete, 5.0, 0.02, hz * 2.0 - 25.0, 0, G + 0.035, 10.5, 0.0, false)
+	b(M.concrete_dark, 5.0, 0.02, hz * 2.0 - 25.0, 0, G + 0.035, 10.5, 0.0, false)
 	# v65: the building itself is landmarks.police_station (blue/blue Egyptian
 	# station from Seif's reference photos); this yard keeps the dressing.
 	flag(-8.0, hz - 6.0)
@@ -629,6 +631,13 @@ func _fire(hx: float, hz: float) -> void:
 	vehicle("ambulance", hx - 6.0, 12.0, PI)
 	for k in 4:
 		cy(M.red, 0.15, 0.8, -12.0 + k * 8.0, G + 0.4, hz - 2.0, 10, 70.0)
+	# v65 detail pass: fill the empty right half — water tank, hose reels, cones
+	cy(M.red, 1.3, 2.4, hx - 12.0, G + 1.2, -hz + 12.0, 14, 70.0)
+	b(M.rail, 0.25, 0.25, 2.8, hx - 12.0, G + 2.5, -hz + 12.0, 60.0, false)
+	for k in 3:
+		b(M.red, 0.9, 0.9, 0.35, hx - 8.0, G + 0.8 + k * 0.9, -hz + 6.0, 60.0, false)
+	for k in 4:
+		solid(M.orange, 0.35, 0.6, 0.35, hx - 16.0 + k * 2.2, G + 0.3, 2.0 + k * 1.1)
 	place("الدفاع المدني — المطافي", "Civil Defence Fire Station", P(0, 0, hz), "fire")
 
 func _mosque_school(hx: float, hz: float) -> void:

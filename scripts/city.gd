@@ -1138,9 +1138,18 @@ func _tree(p: Vector3, palm := false, s := 1.0, collide := true) -> void:
 		var th := 2.8 * s
 		_batch("trunk", _cyl_mesh(0.12, 0.2, 1.0, 7), mats.trunk, Transform3D(Basis.from_scale(Vector3(s, th, s)), p + Vector3(0, th * 0.5, 0)), 260.0)
 		var cr := 1.9 * s
-		_batch("canopy", _sphere_mesh(1.0, 10), mats.foliage, Transform3D(Basis(Vector3.UP, yaw) * Basis.from_scale(Vector3(cr * 1.2, cr * 1.0, cr * 1.15)), p + Vector3(0, th + cr * 0.75, 0)), 260.0)
-		_batch("canopy", _sphere_mesh(1.0, 10), mats.foliage, Transform3D(Basis.from_scale(Vector3.ONE * cr * 0.8), p + Vector3(cr * 0.55, th + cr * 1.2, cr * 0.2)), 200.0)
-		_batch("canopy", _sphere_mesh(1.0, 10), mats.foliage, Transform3D(Basis.from_scale(Vector3.ONE * cr * 0.75), p + Vector3(-cr * 0.5, th + cr * 1.1, -cr * 0.3)), 200.0)
+		# v65: break the cloned-blob look — two greens, yaw-rotated offsets, jittered crowns
+		var fm: Material = (mats.foliage if _rng.randf() < 0.5 else mats.foliage_palm)
+		_batch("canopy", _sphere_mesh(1.0, 10), fm, Transform3D(Basis(Vector3.UP, yaw) * Basis.from_scale(Vector3(cr * 1.2, cr * 1.0, cr * 1.15)), p + Vector3(0, th + cr * 0.75, 0)), 260.0)
+		var rot_y := Basis(Vector3.UP, yaw)
+		var o1: Vector3 = rot_y * Vector3(cr * 0.55, 0, cr * 0.2)
+		var o2: Vector3 = rot_y * Vector3(-cr * 0.5, 0, -cr * 0.3)
+		var r1 := _rng.randf_range(0.8, 1.1)
+		var r2 := _rng.randf_range(0.8, 1.1)
+		var h1 := th + cr * 1.2 * _rng.randf_range(0.85, 1.1)
+		var h2 := th + cr * 1.1 * _rng.randf_range(0.85, 1.1)
+		_batch("canopy", _sphere_mesh(1.0, 10), fm, Transform3D(Basis.from_scale(Vector3.ONE * cr * 0.8 * r1), p + Vector3(o1.x, h1, o1.z)), 200.0)
+		_batch("canopy", _sphere_mesh(1.0, 10), fm, Transform3D(Basis.from_scale(Vector3.ONE * cr * 0.75 * r2), p + Vector3(o2.x, h2, o2.z)), 200.0)
 	_bbox("tree_pit", mats.soil, Vector3(1.4, 0.02, 1.4), p + Vector3(0, 0.012, 0), 0.0, 90.0, false)
 	# v36: every tree is solid (some were ghosts you drove through)
 	_col_cyl((0.26 if palm else 0.3) * s, 3.0, p + Vector3(0, 1.5, 0))

@@ -588,7 +588,7 @@ func police_station(o: Vector3, yaw: float, hx: float, hz: float) -> void:
 	k.box(Vector3(hx * 2.0 - 4.0, 0.08, 0.08), Vector3(0, G + 0.3, -hz + 3.0))
 	finish(k, "V48PoliceStation")
 	# Arabic name on the sign band + palms flanking the entrance walkway
-	var l: RefCounted = C._label("قسم شرطة السيدة زينب", o + rot * Vector3(0, top + 0.95, fz + 0.5), 150, Color(1, 1, 1), yaw, false, 150.0)
+	var l: RefCounted = C._label("قسم شرطة السيدة زينب", o + rot * Vector3(0, top + 0.95, fz + 0.5), 105, Color(1, 1, 1), yaw, false, 150.0)
 	l.outline_size = 0
 	for i in 4:
 		var px: float = (-bw * 0.5 + 6.0) if i < 2 else (bw * 0.5 - 6.0)

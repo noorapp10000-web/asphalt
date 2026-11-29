@@ -245,15 +245,15 @@ func fire_station(o: Vector3, yaw: float, hx: float, hz: float) -> void:
 	# ---- drill tower (4 storeys) with caged steel ladder + top platform
 	var tp := Vector3(-hx + 6.0, 0, -hz + 6.0)
 	var th := 4 * 3.4
-	k.style(CONC, 0.9)
+	k.style(Color(0.88, 0.86, 0.82), 0.9)  # v65: white tower with red bands (civil-defence drill towers)
 	k.box(Vector3(5.0, th, 5.0), tp + Vector3(0, G + th * 0.5, 0))
 	k.style(CONC_L, 0.85)
 	k.box(Vector3(5.3, 0.3, 5.3), tp + Vector3(0, G + th + 0.15, 0))
 	C._col_box(Vector3(5.2, th + 0.4, 5.2), _w(o, yaw, tp + Vector3(0, G + th * 0.5, 0)), yaw)
 	for fl in 4:
 		var y := G + 1.6 + fl * 3.4
-		k.style(CONC_D, 0.9)
-		k.box(Vector3(5.06, 0.2, 5.06), tp + Vector3(0, G + (fl + 1) * 3.4 - 0.1, 0))
+		k.style(RED, 0.7)
+		k.box(Vector3(5.06, 0.4, 5.06), tp + Vector3(0, G + (fl + 1) * 3.4 - 0.2, 0))
 		k.style(BLACK, 0.9)
 		k.box(Vector3(1.3, 1.8, 0.05), tp + Vector3(0.9, y, 2.52))         # window openings
 		k.box(Vector3(0.05, 1.8, 1.3), tp + Vector3(2.52, y, 0.0))
