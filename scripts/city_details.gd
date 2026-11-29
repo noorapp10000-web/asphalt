@@ -498,11 +498,9 @@ func _hospital(hx: float, hz: float) -> void:
 
 func _police(hx: float, hz: float) -> void:
 	map_rect(-hx, -hz, hx, hz, Color(0.7, 0.74, 0.86))
-	if C.get("v48") != null:
-		# v48: real Sketchfab police station replaces the old PoliceHQ kit
-		C.v48.police_block(_o, _yaw, hx, hz)
-		place("قسم شرطة وسط البلد", "Downtown Police Station", P(0, 0, hz), "police")
-		return
+	# v65: the v48 Sketchfab GLB (a small blue shed lost in an empty block)
+	# is retired -- back to the full code-built station below (4-floor office,
+	# portico, helipad, gate, guard booth, barriers, parked police cars).
 	compound(hx - 0.5, hz - 0.5, 0.0, 8.0, M.rail)
 	office(0, -hz + 12.0, hx * 2.0 - 14.0, 14.0, 4, M.white_wall, M.glass, 3.6, G, false)
 	b(M.blue, hx * 2.0 - 13.8, 0.8, 14.2, 0, G + 4 * 3.6 - 0.6, -hz + 12.0, 0.0, false)

@@ -578,7 +578,7 @@ func police_station(o: Vector3, yaw: float, hx: float, hz: float) -> void:
 		k.cone(0.07, 0.0, 0.25, Vector3(x, G + 2.6, -hz + 3.0), 4)
 	k.box(Vector3(hx * 2.0 - 4.0, 0.08, 0.08), Vector3(0, G + 2.3, -hz + 3.0))
 	k.box(Vector3(hx * 2.0 - 4.0, 0.08, 0.08), Vector3(0, G + 0.3, -hz + 3.0))
-	finish(k, "PoliceHQ")
+	finish(k, "V48PoliceStation")
 
 func _ramp(k: Kit, p: Vector3, dir: Vector3, L: float, h: float) -> void:
 	var rot := Basis(Vector3.UP, atan2(dir.x, dir.z))
